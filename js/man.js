@@ -28,7 +28,8 @@ async function load() {
     const pts = {}; for (const [name, [bone, p]] of Object.entries(info.points)) { const o = info.bones.indexOf(bone) * 12; pts[name] = [0, 4, 8].map(r => m[o + r] * p[0] + m[o + r + 1] * p[1] + m[o + r + 2] * p[2] + m[o + r + 3]); }
     return { m, pts, phase };
   }
-  return { info, pose, draw: painter({ pos, nor, ring, joints, weights, tris, B }) };
+  // Pictures share one drawing surface. The first screen gets its own, because it moves at the same time as the example.
+  const body = { pos, nor, ring, joints, weights, tris, B }; return { info, pose, draw: painter(body), painter: () => painter(body) };
 }
 
 // --- Camera -----------------------------------------------------------------------

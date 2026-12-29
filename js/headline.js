@@ -1,12 +1,12 @@
-// The big word on the start page: green GOATA, now and then red WOATA. The letters turn out and leave,
+// The big word on the start page: green GOATA first, then red WOATA, for the same time each. The letters turn out and leave,
 // then the next word comes in with the same straightening it does when the page loads.
-const word = document.querySelector('.str'), STAY = { GOATA: 6000, WOATA: 2800 }, LEAVE = 420;
+const word = document.querySelector('.str'), STAY = { GOATA: 4500, WOATA: 4500 }, LEAVE = 420;
 let now = 'GOATA', seen = true, timer = 0;
 
 const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
 function swap() {
   if (!seen || document.hidden) return; // picked up again by wake()
-  word.classList.add('off');
+  word.classList.add('off'); dispatchEvent(new CustomEvent('walkword', { detail: now === 'GOATA' ? 'WOATA' : 'GOATA' })); // the man changes his walk too
   later(() => {
     now = now === 'GOATA' ? 'WOATA' : 'GOATA'; word.classList.remove('off'); word.classList.add('next'); word.classList.toggle('woata', now === 'WOATA');
     // New letters, so the animation starts from the beginning.
