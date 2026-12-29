@@ -62,3 +62,22 @@ export function label(g, info, m, x, y, u, t) {
   g.fillStyle = '#d2d2d7'; g.font = `500 ${u * 0.82}px ${m.font}`; m.lines.forEach((l, i) => g.fillText(l, m.chip, u * (2.55 + i * 1.1)));
   g.restore();
 }
+
+// Both feet seen from straight above, on a round plate as wide as `size`. The walk always goes up, whatever way it goes in the video.
+// `feet` is { L, R }: { v: degrees outward, color, on: whether this is the foot being explained }.
+const SOLE = [[0, -0.27], [0.10, -0.24], [0.125, -0.12], [0.10, 0.06], [0.13, 0.26], [0.165, 0.45], [0.13, 0.62], [0.04, 0.71], [-0.05, 0.70], [-0.12, 0.58], [-0.135, 0.40], [-0.105, 0.20], [-0.09, 0.04], [-0.115, -0.12], [-0.10, -0.24]];
+export function fromAbove(g, feet, x, y, size, t) {
+  if (t <= 0) return;
+  const r = size / 2, k = size * 0.44; g.save(); g.globalAlpha *= clamp(t * 1.6); g.translate(x + r, y + r);
+  g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = 'rgb(10 10 12 / .86)'; g.fill(); g.lineWidth = size / 110; g.strokeStyle = 'rgb(255 255 255 / .22)'; g.stroke();
+  for (const f of ['L', 'R']) {
+    const q = feet[f]; if (!q) continue; const s = f === 'R' ? 1 : -1, a = (s * q.v * ease(t)) * Math.PI / 180;
+    g.save(); g.translate(s * size * 0.17, size * 0.12);
+    g.setLineDash([size / 60, size / 45]); g.lineCap = 'round'; g.lineWidth = size / 90; g.strokeStyle = 'rgb(255 255 255 / .85)'; g.beginPath(); g.moveTo(0, k * 0.27); g.lineTo(0, -k * 0.98); g.stroke(); g.setLineDash([]);
+    g.rotate(a); g.scale(s, 1); g.beginPath(); // the outer edge of the sole is on the right for a right foot
+    SOLE.forEach(([u, v], i) => { const [nu, nv] = SOLE[(i + 1) % SOLE.length], mx = (u + nu) / 2 * k, my = -(v + nv) / 2 * k; i ? g.quadraticCurveTo(u * k, -v * k, mx, my) : g.moveTo(mx, my); });
+    const [u, v] = SOLE[0], [nu, nv] = SOLE[1]; g.quadraticCurveTo(u * k, -v * k, (u + nu) / 2 * k, -(v + nv) / 2 * k);
+    g.fillStyle = q.color; g.globalAlpha *= q.on ? 0.95 : 0.32; g.fill(); g.restore();
+  }
+  g.fillStyle = '#d2d2d7'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${size * 0.085}px ${TEXT}`; g.fillText('From above', 0, r * 0.76); g.restore();
+}

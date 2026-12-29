@@ -1,6 +1,6 @@
 # goataLABS
 
-Upload a video of someone walking away from the camera. Every part of the walk gets a score from 1 to 10, the average decides the label, and you can download a slow-motion video that explains it.
+Upload a video of someone walking, in any direction: away from the camera, towards it, across the picture or at a slant. Every part of the walk gets a score from 1 to 10, the average decides the label, and you can download a slow-motion video that explains it.
 
 Live at https://arthurv-1.github.io/goatalabs/
 
@@ -36,17 +36,29 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `js/models.js`: downloads and stores the tracker
 - `js/pose.js`: reads the video and follows one person
 - `js/refill.js`: when the head goes out of the picture the tracker loses the legs, so this pastes the last whole view above the picture and looks again
-- `js/legs.js`: keeps left and right straight, removes glitches, smooths
-- `js/facing.js`: works out which way the person faces, so only the parts where they walk away get scored
-- `js/foot.js`: outlines each shoe, learns its size and fits it to every step to get its angle
-- `js/gait.js`: finds landings and splits steps into parts
+- `js/legs.js`: removes glitches, fills gaps, smooths
+- `js/path.js`: the direction finder. Works out which way the body points, keeps left and right apart, finds every landing, and from where the feet land works out the walking direction and how far the camera looks down
+- `js/foot.js`: outlines each foot
+- `js/shoe.js`: learns the size of the person's shoe (or bare foot), then turns a 3D shoe until it covers the outline, which gives the foot's angle on the ground
+- `js/air.js`: hangs the same 3D shoe in the air, which gives the heel flick
+- `js/cover.js`: finds captions, buttons and black bars on top of the video, so nothing is measured on them
+- `js/button.js`: finds a play button that is on screen for a moment, as in a screen recording
+- `js/gait.js`: splits steps into parts
 
 ## How the 1 to 10 scale works
 
 - 6.5 and up is GOATA, below 4.5 is WOATA, and 5.5 is the exact middle.
 - The scale flattens towards both ends, so nothing reaches 10 or 1. Perfectly straight feet score 8.2.
 - The overall score is a weighted average: foot direction and heel flick count 4 times, knee direction twice, chest over foot once.
-- There is no label without a clear look at both feet, on at least 2 steps each.
+- There is no label without a clear look at both feet, on at least 2 steps each. When one foot was only seen on a single step and the other on at least 2, there is a label, marked as a rough score.
+
+## How the walking direction works
+
+1. The hips and shoulders in 3D give a rough idea of which way the body points. Where it turns quickly the clip is cut, and every stretch is measured by itself.
+2. The line from one planted foot to the next, averaged over a left and a right step, is the walk itself. A step is about one and a half shins long, so how far it goes sideways and up in the picture gives both the direction and the camera's angle. This is done again around every step, so a path may bend.
+3. A 3D shoe lies on that ground and is turned until it covers the outlined shoe. The angle between shoe and direction is the reading. A wide shoe seen from the front looks like one that is turned out, so every plausible length and width is tried on all steps, and the ones that fit best count most.
+4. For the heel flick the same shoe hangs in the air, tipped toes down, and is turned, tipped and resized until it fits. That takes the slant of the walk and the height of the camera out of it.
+5. Knee and chest only count what moves sideways across the path, stretched by how much of that the camera sees. Below `SEEN` in `js/score.js` they and the heel flick say "Can't tell".
 
 ## Where the scoring comes from
 
@@ -56,18 +68,23 @@ What counts as good follows [The GOATA Methodology slides](https://www.gomotiona
 
 ## Known limits
 
-- Only views from behind. Clips from the front or side are turned away, and turns inside a clip are skipped. The result says how much was scored.
+- From the side only the feet can be scored, and one foot can be off by about 10° there. Quick turns are left out. The result says how much was scored.
 - The picture can dip down to the legs for a second or two, as long as the hips stay in it. Below that nothing can be followed, and those seconds are left out. A clip that never shows enough of the body is turned away with a message that says what to pick instead.
 - Hard shadows next to a shoe can still shift its angle by a few degrees.
-- Foot direction was checked on the Blender man, whose angles are known. Straight feet read as 0° to 1°, feet about 12° out as 6° to 9°, and feet 25° out as 22° to 26° on a straight walk, 18° to 19° when he turns around in the middle, and 14° to 15° with a full spin. So turned-out feet come out a little too good, never too bad. When the feet cross behind each other there is no label.
+- Foot direction was checked on 78 rendered walks of the Blender man, from every direction, walking and sped up, in trainers, boots, dress shoes, sandals and bare feet, with near and far cameras. The walking direction was usually 1° off and 8° at worst. One foot was usually 2 to 3° off (4° from the side) and 14° at worst, the average of both feet usually 2° off and 11° at worst. Most settings were tuned on these walks, so new clips can do a little worse: 16 of them were made last, and on their first run one foot was usually 3 to 4° off and a heel flick 6°.
+- Heel flick was usually 4° off from behind and 6° from the front in the same walks, and 17° at worst. Straight from the front, a heel that whips in 30° can read as 45°. No GOATA heel (up to 5° in) was read as WOATA (more than 20° in) or the other way round, but one heel at 33° read as 18°.
+- Seen from the front, the sole is hidden behind the shoe, so the heel flick line is drawn through the middle of the shoe, at the angle of the sole.
+- A caption that comes and goes during the clip is only noticed while the camera moves.
 - Two browsers can outline a shoe slightly differently, so the same video can move by a few tenths of a point between them.
 - At most 480 frames are checked: about 16 seconds at 30 frames a second, longer for slowed-down clips.
 - Foot angles move a few degrees from step to step, so trust the middle value over any single step.
-- A small or low-quality picture makes every reading rougher. If it isn't clear which way the person is walking, foot direction says "Can't tell".
+- A small or low-quality picture makes every reading rougher.
 - The breakdown video needs an up-to-date Chrome, Edge or Safari. It has no sound and is always upright (1080 by 1920).
-- Knee direction was checked on the Blender man with his knees caving in and bowing out by known amounts, walking straight, turning around and spinning. Every reading was within 1% of leg length of the truth. The tracker puts knees 0.9% too far out, so that is taken off (`KNEE_OFF`).
+- Knee direction was usually within 0.8% of leg length of the truth in the same walks, and 2.4% at worst. The tracker puts knees too far out, so that is taken off (`KNEE_OFF`).
+- Chest over foot was usually within 0.6% and 1.6% at worst. It needs head and shoulders in the picture on at least 2 steps of each foot, from anywhere in the clip.
+- These walks are drawn, not filmed. No filmed walk with a measured foot angle was available, so real clips were only checked by eye.
 - Ankle collapse (the inside ankle bone dropping in) is left out. Tipping the man's foot in by 12° moved the outline of his ankle by about 1% of the shin, or 2 pixels. On real clips the same ankle moves by 6% to 9% from step to step, because of loose shoes and shadows.
-- Hip level and foot spacing are left out, because one video from behind can't show them well enough.
+- Hip level and foot spacing are left out, because one video can't show them well enough.
 - Refreshing the page clears the result. Use "Save a picture" to keep it.
 
 ## Credits

@@ -59,6 +59,12 @@ export const brief = (trait, v) => {
 // "Left 21° out, right 25° out", or "Both barely out" when they match.
 export const both = (trait, sides) => { const w = sides.map(s => brief(trait, s.v)); return w.length > 1 && w[0] === w[1] ? `Both ${w[0]}` : upper(sides.map((s, i) => `${lower(SIDE[s.foot])} ${w[i]}`).join(', ')); };
 
+// Which way somebody walks, in words. 0 is straight away from the camera, 90 to the right of the picture.
+export const heads = deg => {
+  const d = ((deg + 180) % 360 + 360) % 360 - 180, a = Math.abs(d), side = d > 0 ? 'right' : 'left';
+  return a <= 12 ? 'away from the camera' : a >= 168 ? 'towards the camera' : a > 70 && a < 110 ? `across the picture, to the ${side}` : `${a < 90 ? 'away from' : 'towards'} the camera and to the ${side}`;
+};
+
 export const ERRORS = {
   notvideo: "That file isn't a video. Choose an MP4, MOV or WebM.",
   format: "This browser can't open that video. iPhone clips in High Efficiency format often cause this: on the phone, go to Settings, Camera, Formats, choose Most Compatible and film again, or convert the clip to MP4.",
@@ -66,12 +72,10 @@ export const ERRORS = {
   slow: "The video took too long to open. If it's stored in the cloud, download it to this device first, then try again.",
   stalled: 'The video stopped responding partway through. Keep this tab open and the screen on, then try again.',
   short: 'That clip is too short. Use one with at least 6 steps.',
-  nobody: 'No walking person could be found in that clip. Pick one where you can see the whole person from behind, not too far away.',
-  turning: "There aren't enough steps in a row walking away from the camera. Pick a clip with at least 6 steps from behind before any turn.",
+  nobody: 'No walking person could be found in that clip. Pick one where you can see the whole person, not too far away.',
+  turning: "There aren't enough steps in a row without a turn. Pick a clip with at least 6 steps in one direction. Any direction works.",
   cropped: "The legs couldn't be followed for enough steps, usually because too much of the body is out of the picture. Pick a clip where you can see the person from head to heels for at least 6 steps. Dipping down to the feet for a second or two is fine.",
-  side: 'This looks like it was filmed from the side. Film from directly behind so both feet can be measured.',
-  front: 'This looks like it was filmed from the front. Film from directly behind instead.',
-  steps: 'Fewer than 3 clear steps were found. Use a clip where the person walks away from the camera for at least 6 steps.',
+  steps: 'Fewer than 3 clear steps were found. Use a clip where the person walks for at least 6 steps.',
   feet: "The feet couldn't be outlined. Shoes that stand out from the ground and a closer camera both help.",
   model: "The tracker couldn't be downloaded. Check your internet connection, then try again.",
   tracker: "The tracker couldn't start in this browser. An up-to-date Chrome, Edge or Safari works best.",

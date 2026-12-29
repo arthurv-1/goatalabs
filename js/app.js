@@ -112,7 +112,7 @@ function fail(code) {
   show('start');
   $('errorText').textContent = ERRORS[code];
   // Trying again only helps when the clip itself wasn't the problem. Otherwise show what to pick instead.
-  const clip = ['notvideo', 'format', 'nopicture', 'short', 'nobody', 'side', 'front', 'turning', 'cropped', 'steps', 'feet'].includes(code);
+  const clip = ['notvideo', 'format', 'nopicture', 'short', 'nobody', 'turning', 'cropped', 'steps', 'feet'].includes(code);
   $('retry').hidden = clip; $('pick').hidden = !clip; $('howto').hidden = !clip || ['notvideo', 'format', 'nopicture'].includes(code);
   $('error').hidden = false;
   $('file').focus({ preventScroll: true }); $('error').scrollIntoView({ block: 'nearest' });

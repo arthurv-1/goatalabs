@@ -4,8 +4,9 @@ import { LIMITS } from './score.js';
 import { median } from './legs.js';
 
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-// The way the person is heading, as a line from the heel.
-const way = (A, i, heel) => { const t = A.heading.at(i) * Math.PI / 180, L = A.legs.shank * 0.85; return [heel, { x: heel.x + Math.sin(t) * L, y: heel.y - Math.cos(t) * L * A.squash(i) }]; };
+// The way the person is heading, as a line along the ground from the heel. It runs further when it points straight at the
+// camera or away from it, because then it looks short.
+const way = (A, i, heel) => { const t = A.heading.at(i) * Math.PI / 180, x = Math.sin(t), y = Math.cos(t) * A.squash(i), L = A.legs.size[i] * Math.min(2.2, Math.max(0.85, 0.55 / Math.hypot(x, y))); return [heel, { x: heel.x + x * L, y: heel.y - y * L }]; };
 
 export function shape(A, r, line = r.line) {
   const i = r.frame, l = A.legs[r.foot][i], hips = [A.legs.L[i].hip, A.legs.R[i].hip];

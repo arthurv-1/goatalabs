@@ -54,9 +54,10 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     for (let n = 0; n < OUTRO * FPS; n++) plan.push({ end: n / FPS });
 
     // --- Camera window ---
-    const w0 = Math.min(A.W, A.H * W / H), h0 = w0 * H / W, count = A.frames.length;
-    const base = i => { let x = 0, n = 0; for (let j = Math.max(0, i - 8); j <= Math.min(count - 1, i + 8); j++) { x += (A.legs.L[j].hip.x + A.legs.R[j].hip.x) / 2; n++; } return { x: clamp(x / n - w0 / 2, 0, A.W - w0), y: (A.H - h0) / 2, w: w0 }; };
-    const focus = m => { const w = clamp(A.legs.shank * m.tall * 1.06, w0 * 0.42, w0), h = w * H / W; return { x: clamp(m.aim.x - w / 2, 0, A.W - w), y: clamp(m.aim.y - h * 0.6, 0, Math.max(0, A.H - h)), w }; };
+    // It stays inside the picture, away from black bars.
+    const N = A.inner, w0 = Math.min(N.r - N.x, (N.b - N.y) * W / H), h0 = w0 * H / W, count = A.frames.length;
+    const base = i => { let x = 0, n = 0; for (let j = Math.max(0, i - 8); j <= Math.min(count - 1, i + 8); j++) { x += (A.legs.L[j].hip.x + A.legs.R[j].hip.x) / 2; n++; } return { x: clamp(x / n - w0 / 2, N.x, N.r - w0), y: (N.y + N.b - h0) / 2, w: w0 }; };
+    const focus = m => { const w = clamp((A.legs.size[m.r.frame] ?? A.legs.shank) * m.tall * 1.06, w0 * 0.42, w0), h = w * H / W; return { x: clamp(m.aim.x - w / 2, N.x, N.r - w), y: clamp(m.aim.y - h * 0.6, N.y, Math.max(N.y, N.b - h)), w }; };
     const index = t => { let i = Math.round(t * A.fps); i = clamp(i, 0, count - 1); while (i > 0 && A.frames[i].t > t + 1e-6) i--; while (i < count - 1 && A.frames[i + 1].t <= t + 1e-6) i++; return i; };
     let at = -1;
     const picture = async (i, win) => {

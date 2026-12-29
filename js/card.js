@@ -12,8 +12,8 @@ const W = 1080, PAD = 64, PIC = 464;
 export async function saveCard(shotFor) {
   await Promise.all([document.fonts?.load(`600 40px ${SIGN}`), document.fonts?.load(`500 40px ${TEXT}`)]);
   const { A } = S, v = result(), pics = [];
-  // One telling moment per foot: the heel flick when there is one, otherwise the foot line.
-  for (const f of ['L', 'R']) { const s = [A.sides['flick' + f], A.sides['foot' + f]].find(x => x.readings.length); if (s) { const r = example(s); pics.push({ r, img: await shotFor(r, PIC) }); } }
+  // One telling moment per foot: the heel flick when it counts, otherwise the foot line, otherwise the knee.
+  for (const f of ['L', 'R']) { const s = ['flick', 'foot', 'knee'].map(t => A.sides[t + f]).find(x => x.readings.length && Number.isFinite(x.score)); if (s) { const r = example(s); pics.push({ r, img: await shotFor(r, PIC) }); } }
   const c = document.createElement('canvas'), g = c.getContext('2d');
   g.font = `400 26px ${TEXT}`; const small = wrap(g, NOTE, W - 2 * PAD), rows = TRAITS.map(t => ({ t, score: traitScore(A.sides, t) })).filter(x => Number.isFinite(x.score));
   const top = 500, picH = pics.length ? PIC + 120 : 0; c.width = W; c.height = top + picH + rows.length * 164 + 20 + small.length * 38 + PAD;
@@ -25,7 +25,7 @@ export async function saveCard(shotFor) {
   let y = top;
   pics.forEach(({ r, img }, k) => {
     const x = PAD + k * (PIC + 24); g.save(); box(g, x, y, PIC, PIC, 28); g.clip(); g.drawImage(img, x, y, PIC, PIC); g.restore();
-    const w = text(`${SIDE[r.foot]} ${lower(PHASE[r.phase])}`, x, y + PIC + 48, 32, 600, '#fff', TEXT); text(out(r.score), x + w + 14, y + PIC + 48, 32, 700, tint(r.score), TEXT);
+    const w = text(`${SIDE[r.foot]} ${r.trait === 'knee' ? 'knee' : lower(PHASE[r.phase])}`, x, y + PIC + 48, 32, 600, '#fff', TEXT); text(out(r.score), x + w + 14, y + PIC + 48, 32, 700, tint(r.score), TEXT);
   });
   y += picH;
   for (const { t, score } of rows) {

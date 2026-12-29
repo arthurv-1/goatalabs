@@ -74,17 +74,17 @@ export async function refill(video, frames, seek, look, onEach, stop) {
       if (good[i]) { leg = good[i].leg; continue; }
       const dx = at.x / k - b0.hip.x, dy = at.y / k - b0.hip.y;
       const people = look(g2 => { g2.fillStyle = '#777'; g2.fillRect(0, 0, W, H + room); g2.drawImage(keep, dx, dy + room); g2.drawImage(video, 0, room, W, H); }, H + room)
-        .map(pts => pts.map(p => ({ ...p, y: p.y - room }))).map(pts => ({ pts, b: body(pts) })).filter(q => q.b && Math.hypot(q.b.hip.x - at.x / k, q.b.hip.y - at.y / k) < 0.3 * leg && q.b.leg > 0.7 * leg && q.b.leg < 1.45 * leg);
+        .map(({ pts, w }) => ({ pts: pts.map(p => ({ ...p, y: p.y - room })), w })).map(p => ({ ...p, b: body(p.pts) })).filter(q => q.b && Math.hypot(q.b.hip.x - at.x / k, q.b.hip.y - at.y / k) < 0.3 * leg && q.b.leg > 0.7 * leg && q.b.leg < 1.45 * leg);
       if (!people.length) continue;
       const p = people[0], far = Math.abs(i - a), was = found.get(i);
       // The hips follow the pasted body, so left and right can't have changed places since it was seen.
-      if (Math.sign(p.pts[24].x - p.pts[23].x) !== Math.sign(frames[a].pts[24].x - frames[a].pts[23].x)) for (let q = 11; q < 33; q += 2) [p.pts[q], p.pts[q + 1]] = [p.pts[q + 1], p.pts[q]];
+      if (Math.sign(p.pts[24].x - p.pts[23].x) !== Math.sign(frames[a].pts[24].x - frames[a].pts[23].x)) for (const X of [p.pts, p.w]) for (let q = 11; q < 33; q += 2) [X[q], X[q + 1]] = [X[q + 1], X[q]];
       p.pts[11].v = p.pts[12].v = 0; // the shoulders are from another moment, so nothing may be measured on them
-      if (!was || far < was.far) found.set(i, { pts: p.pts, far, s: best.s });
+      if (!was || far < was.far) found.set(i, { pts: p.pts, w: p.w, far, s: best.s });
     }
     keep.close();
   }
   // Whatever is still unclear is left out, never guessed.
-  for (const g of lost) for (let i = g.from; i <= g.to; i++) if (!good[i]) { const q = found.get(i); frames[i].pts = q?.pts ?? null; frames[i].refilled = !!q; }
+  for (const g of lost) for (let i = g.from; i <= g.to; i++) if (!good[i]) { const q = found.get(i); frames[i].pts = q?.pts ?? null; frames[i].w = q?.w ?? null; frames[i].refilled = !!q; }
   return found.size;
 }

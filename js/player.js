@@ -3,7 +3,7 @@ import { seek } from './pose.js';
 import { lineAngle, regrade, looksLikeFoot } from './score.js';
 import { $, el, SIDE, TRAIT, ICONS, say, brief, out } from './words.js';
 import { tint } from './spectrum.js';
-import { TEXT, stroke, box, clamp, mix, ease, glide } from './callout.js';
+import { TEXT, stroke, box, clamp, mix, ease, glide, fromAbove } from './callout.js';
 import { shape, live, perStep } from './guides.js';
 import { S } from './state.js';
 
@@ -14,16 +14,19 @@ const last = () => S.A.frames.length - 1;
 const frameAt = t => Math.min(last(), Math.max(0, Math.floor(t * S.A.fps + 1e-4)));
 
 // --- Which part of the picture to show ------------------------------------------
-// Always fills the frame, whatever shape the clip is.
-function fit(cx, cy, h) {
+// Always fills the frame, whatever shape the clip is. Only a foot at the very bottom may lift the clip up a little, by
+// `room` of the frame, so the labels don't land on it.
+function fit(cx, cy, h, room = 0) {
   const { W, H } = S.A, ar = canvas.width / canvas.height; let w = h * ar;
   if (w > W) { w = W; h = w / ar; } if (h > H) { h = H; w = h * ar; }
-  return { x: clamp(cx - w / 2, 0, W - w), y: clamp(cy - h / 2, 0, H - h), w };
+  // Stay clear of black bars where the picture is large enough.
+  const { x, y, r, b } = S.A.inner, wide = w > r - x, tall = h > b - y;
+  return { x: clamp(wide ? (x + r - w) / 2 : clamp(cx - w / 2, x, r - w), 0, W - w), y: tall ? clamp(cy - h / 2, 0, H - h + room * h) : clamp(cy - h / 2, y, b - h + room * h), w };
 }
 function target() {
-  const { A } = S, unit = A.legs.shank, line = S.edit && (S.edit.draft ?? S.edit.line);
-  if (line) return fit((line.heel.x + line.toe.x) / 2, (line.heel.y + line.toe.y) / 2, unit * 1.9);
-  if (S.pinned && !S.wide) { const m = shape(A, S.pinned); return fit(m.aim.x, m.aim.y, unit * m.tall); }
+  const { A } = S, unit = A.legs.size[S.frame] ?? A.legs.shank, line = S.edit && (S.edit.draft ?? S.edit.line);
+  if (line) return fit((line.heel.x + line.toe.x) / 2, (line.heel.y + line.toe.y) / 2 + unit * 0.25, unit * 1.9, 0.6); // above the bar with the instructions
+  if (S.pinned && !S.wide) { const m = shape(A, S.pinned); return fit(m.aim.x, m.aim.y, unit * m.tall, ['foot', 'flick'].includes(S.pinned.trait) ? 0.3 : 0); }
   // Average nearby frames so the picture glides after the person instead of shaking.
   let x = 0, y = 0, n = 0;
   for (let k = Math.max(0, S.frame - 5); k <= Math.min(last(), S.frame + 5); k++) for (const f of ['L', 'R']) { const l = A.legs[f][k]; x += (l.hip.x + l.ankle.x) / 2; y += (l.hip.y * 0.45 + l.ankle.y * 0.55); n++; }
@@ -53,17 +56,24 @@ export function paint() {
   const { A, frame, edit } = S; if (!A || !canvas.width) return;
   win ??= target();
   const k = canvas.width / win.w, px = canvas.width / canvas.clientWidth, on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k });
-  g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(A.video, 0, 0, A.W, A.H); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, canvas.width, canvas.height); g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(A.video, 0, 0, A.W, A.H); g.setTransform(1, 0, 0, 1, 0, 0);
   const r = edit ?? S.pinned;
   if (r) {
     const m = shape(A, r, edit?.draft ?? r.line), aim = on(m.aim), t = glide(drawn), far = Math.hypot(canvas.width, canvas.height);
     if (!edit) { const dim = g.createRadialGradient(aim.x, aim.y, far * 0.14, aim.x, aim.y, far * 0.62); dim.addColorStop(0, 'rgb(5 5 6 / 0)'); dim.addColorStop(1, `rgb(5 5 6 / ${0.72 * t})`); g.fillStyle = dim; g.fillRect(0, 0, canvas.width, canvas.height); }
     if (m.dash) stroke(g, m.dash.map(on), '#fff', 2.5 * px, t, [2.6, 3]);
     stroke(g, m.pts.map(on), edit?.draft ? '#fff' : tint(r.score), 6 * px, t, edit?.draft ? [1, 2] : null);
-    if (!edit) { if (r.trait === 'foot') note(on(m.dash[1]), 'Walking this way', px, t, 0, -14 * px); note(r.trait === 'knee' ? aim : right(m.pts.map(on)), brief(r.trait, r.v), px, t, 18 * px, 0, tint(r.score)); }
+    if (!edit) { if (r.trait === 'foot') note(on(m.dash[1]), 'Walking this way', px, t, 0, (Math.abs(m.dash[1].y - m.dash[0].y) < Math.abs(m.dash[1].x - m.dash[0].x) * 0.3 ? -50 : m.dash[1].y > m.dash[0].y ? 42 : -14) * px); note(r.trait === 'knee' ? aim : right(m.pts.map(on)), brief(r.trait, r.v), px, t, 18 * px, 0, tint(r.score)); }
+    if (r.trait === 'foot') plate(r, px, t);
   } else if (S.trait) for (const l of live(A, S.trait, frame)) { if (l.dash) stroke(g, l.dash.map(on), 'rgb(255 255 255 / .8)', 2 * px, 1, [2.6, 3]); stroke(g, l.pts.map(on), Number.isFinite(l.score) ? tint(l.score) : 'rgb(255 255 255 / .75)', (l.faint ? 2 : 5) * px); }
   placeHandles(on, px);
   const s = $('scrub'); s.value = frame; s.style.setProperty('--p', last() ? frame / last() : 0); s.setAttribute('aria-valuetext', `${A.frames[frame].t.toFixed(1)} seconds`);
+}
+// The angle as it is on the ground: this step's foot, and the usual angle of the other one behind it.
+function plate(r, px, t) {
+  const size = clamp(canvas.width * 0.24, 104 * px, 168 * px), other = r.foot === 'L' ? 'R' : 'L', s = S.A.sides['foot' + other], feet = { [r.foot]: { v: r.v, color: tint(r.score), on: true } };
+  if (s.steps) feet[other] = { v: s.v, color: '#fff' };
+  fromAbove(g, feet, 14 * px, 14 * px, size, t);
 }
 const right = pts => pts.reduce((a, b) => b.x > a.x ? b : a);
 // A few words right beside the line they explain, so nobody needs a legend.
@@ -140,7 +150,7 @@ function editbar(bad = false) {
   $('undo').hidden = !S.edit.edited;
 }
 export function endEdit() { if (!S.edit) return; S.edit.draft = null; S.edit = null; $('player').classList.remove('editing'); editbar(); caption(); }
-function commit(line) { const r = S.edit; r.orig ??= keep(r); Object.assign(r, { line, v: lineAngle(r.trait, r.foot, line, r.frame, S.A), edited: true, draft: null }); regrade(r); }
+function commit(line) { const r = S.edit; r.orig ??= keep(r); Object.assign(r, { line, v: lineAngle(r, line, S.A), edited: true, draft: null }); regrade(r); }
 function setBack(state) { Object.assign(S.edit, state, { draft: null }); report.corrected(S.edit); drawDots(); editbar(); paint(); }
 // Try a new spot for one end. Lines that can't be a foot are shown faintly and never scored.
 function tryEnd(end, p) {

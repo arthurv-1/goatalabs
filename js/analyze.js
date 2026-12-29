@@ -2,90 +2,112 @@
 // onProgress(part, share, info): part is load, speed, track, shoes or measure; share runs 0 to 1.
 import { openVideo, seek, trackVideo } from './pose.js';
 import { cleanLegs, dropGlitches, median } from './legs.js';
-import { findFacing, findBlanks, findRuns } from './facing.js';
-import { createFootFinder, fitFeet } from './foot.js';
-import { findSteps, findPhases, findStances } from './gait.js';
-import { findHeading, measure, footReading } from './score.js';
+import { findFacing, findRuns, followLegs, findWay, settleSteps, rad } from './path.js';
+import { createFootFinder } from './foot.js';
+import { prepare, cameraHeight, learnShoe, readStep, forget } from './shoe.js';
+import { hang, forget as forgetAir } from './air.js';
+import { findPhases } from './gait.js';
+import { watchCover, during } from './cover.js';
+import { watchButton } from './button.js';
+import { measure, footReading, balance, SEEN, FLICK } from './score.js';
 import { CantRead, stopIf } from './errors.js';
 
-const SQUASH = 0.5; // how flat the ground looks when the shoes couldn't show it
+const FLAT = [0.2, 0.74]; // a foot lies flat on the ground during this part of its step, in steps after it landed
+const QUICK = [0.3, 0.62]; // the same for somebody who runs
+const FIT = 0.5;          // a shoe that covers its outline worse than this wasn't a shoe
+const UNSURE = 15; // degrees. When two very different angles cover the outline equally well, the step says nothing
 
 export async function analyze(url, onProgress, signal) {
   const video = await openVideo(url);
   if (!Number.isFinite(video.duration) || video.duration < 1) throw new CantRead('short');
-  const track = await trackVideo(video, (share, part, info) => onProgress(part, share, info), signal), { frames, fps } = track, count = frames.length;
-
+  const button = watchButton(video), often = (i, n, fps) => { if (i % Math.max(1, Math.round(fps / 10), Math.ceil(n / 150)) === 0) button.look(i); };
+  const track = await trackVideo(video, (share, part, info) => onProgress(part, share, info), signal, often), { frames, fps } = track, count = frames.length;
   dropGlitches(frames);
   const found = frames.filter(f => f.pts);
   if (found.length < 0.5 * fps) throw new CantRead('nobody');
 
-  // Only the stretches where the person walks away from the camera can be scored. Each one is measured by
-  // itself, because after a turn the distance, the direction and the count of the steps all start again.
-  const base = cleanLegs(frames), off = findFacing(frames, fps), blank = findBlanks(frames, fps), runs = findRuns(off, blank, fps), whole = runs.length === 1 && runs[0].to - runs[0].from + 1 === count;
-  // Why the rest can't be scored: the legs couldn't be followed, or the person was facing another way.
-  const lost = frames.filter(f => !f.pts).length, turned = off.filter((d, i) => d > 45 && frames[i].pts), why = () => lost > turned.length ? 'cropped' : 'turning';
-  if (!runs.length) throw new CantRead(lost > count * 0.5 ? 'cropped' : turned.filter(d => d > 120).length >= turned.filter(d => d <= 120).length ? 'front' : 'side');
-  if (whole) {
-    if (median(found.map(f => Math.abs(f.pts[11].x - f.pts[12].x))) / base.shank < 0.35) throw new CantRead('side');
-    if (base.order < 0) throw new CantRead('front');
-  }
+  // Any direction will do, as long as it doesn't change quickly. A turn is left out, and the walk before and after it
+  // is measured by itself.
+  const face = findFacing(frames, fps), runs = findRuns(face, frames, fps), whole = runs.length === 1 && runs[0].to - runs[0].from + 1 === count, lost = count - found.length;
+  const measured = runs.reduce((a, r) => a + r.to - r.from + 1, 0), why = lost > (count - measured) / 2 ? 'cropped' : 'turning';
+  if (!runs.length) throw new CantRead(why);
   const parts = [];
   for (const { from, to } of runs) {
-    const cut = frames.slice(from, to + 1), n = cut.length;
-    if (cut.filter(f => f.pts).length < n * 0.5) continue;
-    const legs = whole ? base : cleanLegs(cut), steps = findSteps(legs, fps);
-    if (legs.order < 0 || steps.landings.length < 3) continue;
-    const segs = findPhases(steps, n);
-    parts.push({ from, to, n, cut, legs, steps, segs, stances: findStances(segs, steps, n).map(s => ({ ...s, frames: s.frames.map(i => i + from) })) });
+    const cut = frames.slice(from, to + 1); if (cut.filter(f => f.pts).length < cut.length * 0.5) continue;
+    let leg = followLegs(cut, face.slice(from, to + 1), fps); if (leg.landings.length < 3) continue;
+    let way = findWay(leg); if (!way) continue;
+    leg = settleSteps(leg, way); way = findWay(leg) ?? way;
+    parts.push({ ...leg, from, to, n: cut.length, way, legs: cleanLegs(leg.P), looks: [], air: [] });
   }
-  if (!parts.length) throw new CantRead(whole ? 'steps' : why());
+  if (!parts.length) throw new CantRead(whole ? 'steps' : why);
 
-  // Outline a foot only in the frames that need it: while it is flat, and while its heel flicks up.
-  const jobs = new Map(), feet = frames.map(() => ({})), views = frames.map(() => ({}));
-  const want = (p, at, foot, kind) => { if (!frames[at].pts) return; /* filled in, not seen */ if (!jobs.has(at)) jobs.set(at, { p, todo: [] }); jobs.get(at).todo.push({ foot, kind }); };
+  // Outline a foot only in the pictures that need it: a few while it is flat, and, unless seen from the side, while its heel flicks up.
+  const jobs = new Map(), feet = frames.map(() => ({}));
+  const want = (p, i, job) => { if (!p.P[i]) return; const at = i + p.from; if (!jobs.has(at)) jobs.set(at, []); jobs.get(at).push({ p, i, ...job }); };
   for (const p of parts) {
-    for (const s of p.stances) for (const i of s.frames) want(p, i, s.foot, 'planted');
-    for (const s of p.segs) if (s.phase === 'flick') for (let i = s.from; i <= s.to; i++) want(p, i + p.from, s.foot, 'lifted');
+    const { landings, step, way } = p, by = Math.max(1, Math.round(step / 8)), flat = p.running ? QUICK : FLAT, steps = [{ i: landings[0].i - step, foot: landings[0].foot === 'L' ? 'R' : 'L' }, ...landings];
+    landings.forEach((l, k) => { for (let i = Math.max(0, Math.ceil(l.i + flat[0] * step)); i <= Math.min(p.n - 1, l.i + flat[1] * step); i += by) want(p, i, { foot: l.foot, k }); });
+    if (Math.abs(Math.cos(rad(way.deg))) > SEEN.flick - 0.05) for (const l of steps) for (let i = Math.max(0, Math.round(l.i + FLICK[0] * step)); i <= Math.min(p.n - 1, Math.round(l.i + FLICK[1] * step)); i += by > 2 ? 2 : 1) want(p, i, { foot: l.foot, air: (i - l.i) / step });
   }
-  const finder = await createFootFinder(), list = [...jobs].sort((a, b) => a[0] - b[0]);
+  const watch = watchCover(video), finder = await createFootFinder(), list = [...jobs].sort((a, b) => a[0] - b[0]), AT = { L: [25, 27, 29, 31], R: [26, 28, 30, 32] };
+  const seen = (p, i, f) => Object.fromEntries(['knee', 'ankle', 'heel', 'toe'].map((name, q) => [name, p.P[i][AT[f][q]]])), other = f => f === 'L' ? 'R' : 'L';
   try {
-    for (const [k, [i, { p, todo }]] of list.entries()) {
+    for (const [n, [at, todo]] of list.entries()) {
       stopIf(signal);
-      await seek(video, frames[i].t);
-      for (const { foot, kind } of todo) (kind === 'planted' ? views : feet)[i][foot] = finder[kind](video, p.legs[foot][i - p.from], p.legs[foot === 'L' ? 'R' : 'L'][i - p.from], p.legs.shank);
-      onProgress('shoes', (k + 1) / list.length);
+      await seek(video, frames[at].t);
+      if (n % Math.ceil(list.length / 40) === 0) watch.look();
+      for (const { p, i, foot, k, air } of todo) {
+        if (air) p.air.push({ foot, i, t: air, look: finder.lifted(video, seen(p, i, foot), seen(p, i, other(foot)), p.size[i]) });
+        else { const look = finder.planted(video, seen(p, i, foot), seen(p, i, other(foot)), p.size[i]); if (look) p.looks.push({ look, foot, k, i, at, part: parts.indexOf(p) }); }
+      }
+      onProgress('shoes', (n + 1) / list.length);
     }
   } finally { finder.close(); }
-  if (![...feet, ...views].some(f => f.L || f.R)) throw new CantRead('feet');
 
-  onProgress('measure', 0);
-  const legs = { L: [...base.L], R: [...base.R], shank: median(parts.flatMap(p => Array(p.n).fill(p.legs.shank))), order: 1 }, segs = [], readings = [], num = { L: 0, R: 0 };
-  // Every part learns the shoes for itself, because the ground looks flatter further away. A step that can't be read
-  // that way gets a second try with the shoes learned from all the parts together.
-  const tick = from => async share => { onProgress('measure', (from + share) / (parts.length + 1)); await new Promise(r => setTimeout(r)); stopIf(signal); };
-  let shared;
-  const together = async () => shared === undefined ? shared = parts.length > 1 ? await fitFeet(parts.flatMap(p => p.stances), views, tick(parts.length)) : null : shared;
+  const cover = watch.find(); cover.boxes.push(...button.find(fps));
+  // The shoe is the same all the way through, so every part helps to learn it. Where the camera is differs from part to part.
+  const tick = (from, to) => async share => { onProgress('measure', from + (to - from) * share); await new Promise(r => setTimeout(r)); stopIf(signal); };
+  await tick(0, 0)(0);
+  const { cells, leg } = prepare(parts.flatMap(p => p.looks), cover), of = p => cells.filter(c => parts[c.part] === p);
+  if (!cells.length) throw new CantRead('feet');
   for (const [k, p] of parts.entries()) {
-    const fit = await fitFeet(p.stances, views, tick(k)) ?? await together();
-    p.squash = fit?.shoe.squash ?? SQUASH; p.shoe = fit?.shoe ?? null;
-    p.heading = findHeading(p.steps.landings, p.legs, p.squash, p.steps.step);
-    p.readings = measure({ frames: p.cut, H: track.H }, p.legs, feet.slice(p.from, p.to + 1), p.segs);
-    const way = { at: i => p.heading.at(i - p.from), trust: i => p.heading.trust(i - p.from) };
-    for (const s of fit ? p.stances : []) {
-      const got = fit.read(s, way) ?? (await together())?.read(s, way); if (!got) continue;
-      const r = footReading(s, got); r.frame -= p.from; p.readings.push(r); for (const f of got.fits) (feet[f.i][s.foot] ??= {}).fit = f.fit;
+    // Straight from the side the camera height hardly shows in the outline.
+    if (Math.abs(Math.cos(rad(p.way.deg))) >= 0.35) p.way = findWay(p, cameraHeight(of(p), leg, p.way)) ?? p.way;
+    for (const c of of(p)) { c.way = p.way.at(c.i); c.down = p.way.cam.at; }
+    await tick(0, 0.2)((k + 1) / parts.length);
+  }
+  const shoe = await learnShoe(cells, leg, tick(0.2, 0.5));
+
+  const legs = Object.fromEntries(['L', 'R'].map(f => [f, []])), base = cleanLegs(frames.map(f => f.pts)), segs = [], readings = [], num = { L: 0, R: 0 };
+  Object.assign(legs, { L: [...base.L], R: [...base.R], shank: median(parts.flatMap(p => p.size)) });
+  legs.size = Array.from(frames, (_, i) => { const p = parts.find(p => i >= p.from && i <= p.to); return p ? p.size[i - p.from] : legs.shank; });
+  for (const [k, p] of parts.entries()) {
+    for (const [q, { foot, i, t, look }] of p.air.entries()) {
+      if (q % 8 === 0) await tick(0.5, 0.6)((k + q / p.air.length) / parts.length);
+      const got = hang(look, foot, p.way.at(i), p.way.cam.at, shoe, during(cover, i + p.from), t); if (got) (feet[i + p.from][foot] ??= {}).air = got;
+    }
+    const own = of(p), mine = measure(p, feet.slice(p.from, p.to + 1), track.H, cover), phases = findPhases(p, p.n), done = tick(0.6 + 0.4 * k / parts.length, 0.6 + 0.4 * (k + 1) / parts.length);
+    for (const [q, l] of p.landings.entries()) {
+      await done(q / p.landings.length);
+      const got = readStep(own.filter(c => c.k === q), shoe); if (!got || got.score < FIT || got.off > UNSURE) continue;
+      mine.push(footReading({ foot: l.foot, k: q }, got)); for (const f of got.fits) (feet[f.i + p.from][l.foot] ??= {}).fit = f.line;
     }
     // Join the parts: frames count from the start of the clip, and steps keep counting up.
-    const most = { ...num };
-    for (const s of p.segs) { s.from += p.from; s.to += p.from; s.step += 1000 * k; s.num += num[s.foot]; most[s.foot] = Math.max(most[s.foot], s.num); segs.push(s); }
-    for (const r of p.readings) { r.frame += p.from; r.step += 1000 * k; r.num += num[r.foot]; readings.push(r); }
+    const most = { ...num }, name = new Map(phases.map(s => [s.step, s.num]));
+    for (const s of phases) { s.from += p.from; s.to += p.from; s.step += 1000 * k; s.num += num[s.foot]; most[s.foot] = Math.max(most[s.foot], s.num); segs.push(s); }
+    for (const r of balance(mine, p.way)) { r.num = (name.get(r.step) ?? 0) + num[r.foot]; r.frame += p.from; r.step += 1000 * k; readings.push(r); }
     Object.assign(num, most);
     for (const f of ['L', 'R']) legs[f].splice(p.from, p.n, ...p.legs[f]);
   }
-  const part = i => parts.reduce((a, p) => { const d = q => Math.max(q.from - i, i - q.to, 0); return d(p) < d(a) ? p : a; }), pairs = parts.flatMap(p => p.heading.pairs.map(q => ({ ...q, i: q.i + p.from })));
-  const heading = { pairs, at: i => { const p = part(i); return p.heading.at(i - p.from); }, known: parts.some(p => p.heading.known), deg: pairs.length ? median(pairs.map(p => p.deg)) : 0 };
+  forget(); forgetAir();
+  if (!readings.some(r => r.trait === 'foot')) throw new CantRead('feet');
+
+  const part = i => parts.reduce((a, p) => { const d = q => Math.max(q.from - i, i - q.to, 0); return d(p) < d(a) ? p : a; });
+  const heading = { at: i => { const p = part(i); return p.way.at(i - p.from); }, pairs: parts.flatMap(p => p.way.pairs.map(q => ({ i: q.i + p.from, deg: q.deg }))), views: parts.map(p => ({ deg: p.way.deg, cam: p.way.cam.at, steps: p.landings.length })) };
   // Nobody strolls below about 70 steps a minute, so a slower clip has been slowed down.
-  const step = median(parts.flatMap(p => p.steps.landings.slice(1).map((l, q) => l.i - p.steps.landings[q].i))), pace = 60 * fps / step, slowed = pace < 70;
-  const used = { whole, why: why(), runs: parts.map(({ from, to }) => ({ from, to })), seconds: parts.reduce((a, p) => a + p.n, 0) / fps, steps: parts.reduce((a, p) => a + p.steps.landings.length, 0) };
-  return { ...track, url, video, legs, segs, feet, heading, readings, pace, slowed, used, squash: i => part(i).squash, shoe: parts[0].shoe };
+  const step = median(parts.map(p => p.step)), pace = 60 * fps / step, slowed = pace < 70;
+  const used = { whole, why, runs: parts.map(({ from, to }) => ({ from, to })), seconds: parts.reduce((a, p) => a + p.n, 0) / fps, steps: parts.reduce((a, p) => a + p.landings.length, 0) };
+  // The picture without its black bars, unless that leaves next to nothing, as in a very dark video.
+  const { x, y, r, b } = cover.view, inner = r - x > 0.25 * track.W && b - y > 0.25 * track.H ? { x, y, r, b } : { x: 0, y: 0, r: track.W, b: track.H };
+  return { ...track, inner, url, video, legs, segs, feet, heading, readings, pace, slowed, used, squash: i => Math.max(0.1, Math.sin(rad(part(i).way.cam.at))), shoe: { long: shoe.long, slim: shoe.slim, tall: shoe.tall, score: shoe.score } };
 }

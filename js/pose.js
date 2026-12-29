@@ -2,8 +2,8 @@
 // Everything runs in the browser; the video is never uploaded.
 import { loadModels, build } from './models.js';
 import { CantRead, stopIf } from './errors.js';
-import { dropGlitches, cleanLegs } from './legs.js';
-import { findSteps } from './gait.js';
+import { dropGlitches } from './legs.js';
+import { findFacing, followLegs } from './path.js';
 import { refill } from './refill.js';
 
 export const MAX_FRAMES = 480;
@@ -87,9 +87,9 @@ function followOne(seen) {
     });
     from.push(best);
   }
-  const frames = seen.map(s => ({ t: s.t, pts: null }));
+  const frames = seen.map(s => ({ t: s.t, pts: null, w: null }));
   let k = cost.indexOf(Math.min(...cost));
-  for (let j = used.length - 1; j >= 0; j--) { frames[used[j]].pts = seen[used[j]].people[k].pts; if (j) k = from[j - 1][k]; }
+  for (let j = used.length - 1; j >= 0; j--) { const { pts, w } = seen[used[j]].people[k]; Object.assign(frames[used[j]], { pts, w }); if (j) k = from[j - 1][k]; }
   return frames;
 }
 
@@ -97,14 +97,15 @@ function followOne(seen) {
 function createReader(video, landmarker, signal) {
   const W = video.videoWidth, H = video.videoHeight, canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d', { willReadFrequently: true });
   let clock = 0;
-  const detect = (source, gapMs, h) => landmarker.detectForVideo(source, clock += Math.max(1, Math.round(gapMs))).landmarks.map(l => l.map(p => ({ x: p.x * W, y: p.y * h, v: p.visibility })));
+  // Everyone in one picture: `pts` are the points in the video, `w` the tracker's rough guess of them in 3D, in metres.
+  const detect = (source, gapMs, h) => { const got = landmarker.detectForVideo(source, clock += Math.max(1, Math.round(gapMs))); return got.landmarks.map((l, k) => ({ pts: l.map(p => ({ x: p.x * W, y: p.y * h, v: p.visibility })), w: got.worldLandmarks[k].map(({ x, y, z }) => ({ x, y, z })) })); };
   const read = async (times, gapMs, onEach = () => {}) => {
     const seen = [];
     for (const t of times) {
       stopIf(signal);
       await seek(video, t);
       g.drawImage(video, 0, 0, W, H);
-      seen.push({ t, people: detect(canvas, gapMs, H).map(pts => ({ pts, box: boxOf(pts) })) });
+      seen.push({ t, people: detect(canvas, gapMs, H).map(p => ({ ...p, box: boxOf(p.pts) })) });
       onEach(seen.length / times.length);
     }
     return followOne(seen);
@@ -121,14 +122,15 @@ async function stepLength(read, duration) {
     const frames = await read(Array.from({ length: n }, (_, i) => from + (i + 0.5) * len / n), 1000 * len / n);
     dropGlitches(frames);
     if (frames.filter(f => f.pts).length < n * 0.5) return NaN;
-    const { landings, step } = findSteps(cleanLegs(frames), n / len);
+    const { landings, step } = followLegs(frames, findFacing(frames, n / len), n / len);
     return landings.length >= 3 ? step * len / n : NaN;
   };
   const len = Math.min(10, duration), near = await quick((duration - len) * 0.3, len, Math.round(len * 10));
   return Number.isFinite(near) || duration <= 10 ? near : quick(0, Math.min(60, duration), 100);
 }
 
-export async function trackVideo(video, onProgress = () => {}, signal) {
+// `onFrame` is called while the video shows a frame, with its number, how many there are, and how many go by in a second.
+export async function trackVideo(video, onProgress = () => {}, signal, onFrame = () => {}) {
   const models = await loadModels((mb, total, saved) => onProgress(mb / total, 'load', { mb, total, saved }), signal);
   stopIf(signal);
   const landmarker = await createLandmarker(models);
@@ -145,7 +147,7 @@ export async function trackVideo(video, onProgress = () => {}, signal) {
     }
     const total = Math.max(1, Math.floor(video.duration * fps)), count = Math.min(total, MAX_FRAMES);
     const times = Array.from({ length: count }, (_, i) => Math.min((i + 0.5) / fps, video.duration - 0.001));
-    const frames = await read(times, 1000 / fps, p => onProgress(p, 'track'));
+    const frames = await read(times, 1000 / fps, p => { onFrame(Math.round(p * count) - 1, count, fps); onProgress(p, 'track'); });
     await refill(video, frames, seek, look(1000 / fps), p => onProgress(p, 'refill'), () => stopIf(signal));
     return { frames, fps, srcFps, W: video.videoWidth, H: video.videoHeight, truncated: total > count };
   } finally { landmarker.close(); }

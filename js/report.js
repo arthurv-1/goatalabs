@@ -1,7 +1,7 @@
 // Everything beside and below the player: the overall score, a row for each part, the video and the method.
 import { seek } from './pose.js';
-import { TRAITS, METHOD, summarise, traitScore, verdict } from './score.js';
-import { $, el, SIDE, TRAIT, LABEL, ERRORS, ICONS, lower, upper, plural, say, brief, both, out, AIM } from './words.js';
+import { TRAITS, METHOD, SEEN, summarise, traitScore, verdict } from './score.js';
+import { $, el, SIDE, TRAIT, LABEL, ERRORS, ICONS, lower, upper, plural, say, brief, both, heads, out, AIM } from './words.js';
 import { tint, bar, place } from './spectrum.js';
 import { stroke } from './callout.js';
 import { shape, example, worst, perStep } from './guides.js';
@@ -14,21 +14,24 @@ export function start(p) { player = p; }
 export const result = () => verdict(S.A.sides);
 
 export function draw() {
-  S.A.sides = summarise(S.A.readings, S.A.heading.known);
+  S.A.sides = summarise(S.A.readings);
   drawOverall(); buildRows(); drawNotes(); drawMethod(); resetMovie();
 }
 // Called when the results are on screen: open the first part that has something to show.
 export function open() { const t = TRAITS.find(q => S.A.sides && worst(S.A, q)); t ? pick(t.id) : player.clear(); }
 // A line was moved: refresh only what depends on it, so nothing closes or jumps.
-export function corrected(r) { S.A.sides = summarise(S.A.readings, S.A.heading.known); drawOverall(); fillRow(TRAIT[r.trait]); drawNotes(); staleMovie(); shown(S.pinned); }
+export function corrected(r) { S.A.sides = summarise(S.A.readings); drawOverall(); fillRow(TRAIT[r.trait]); drawNotes(); staleMovie(); shown(S.pinned); }
 
 // --- Overall ---------------------------------------------------------------------
 export const PLAIN = { goata: 'Mostly the GOATA pattern: feet straight, heels moving away.', woata: 'Mostly the reverse of GOATA, which wants feet straight and heels moving away.', mixed: 'Part GOATA, part the reverse.' };
+// From the side the feet are all there is to go by.
+const FEET = { goata: 'The feet point where the walk goes.', woata: "The feet don't point where the walk goes.", mixed: 'The feet point partly off the line of the walk.' };
+const aside = id => S.A.heading.views.every(v => Math.abs(Math.cos(v.deg * Math.PI / 180)) < (SEEN[id] ?? 0));
 export const NOTE = "Our own score, made for fun. It isn't an official GOATA certification, isn't connected to GOATA and isn't medical advice.";
 
-// Why there is no label: it needs a clear look at both feet.
+// Why there is no label: it needs a clear look at the feet.
 function noLabel(v) {
-  if (v.missing.length) return `${v.missing.length > 1 ? 'Neither foot' : `The ${lower(SIDE[v.missing[0]])} foot`} could${v.missing.length > 1 ? '' : "n't"} be measured on at least 2 steps, and a label needs both feet.`;
+  if (v.missing.length) return `${v.missing.length > 1 ? 'Neither foot' : `The ${lower(SIDE[v.missing[0]])} foot`} could${v.missing.length > 1 ? '' : "n't"} be measured on at least 2 steps, and the rest wasn't clear enough to make up for it.`;
   return v.clear ? `Only ${plural(v.n, 'reading')} came out clear enough, and a label needs at least 3.` : 'Foot direction changed too much from step to step to call, and a label needs it.';
 }
 function drawOverall() {
@@ -41,10 +44,12 @@ function drawOverall() {
     const n = el('b', { textContent: out(v.score) }), b = bar([{ at: place(v.score) }], null); n.style.setProperty('--c', tint(v.score));
     const names = el('span', { className: 'names', aria: { hidden: true } }, ...[['woata', 'WOATA'], ['mixed', 'Mixed'], ['goata', 'GOATA']].map(([id, name]) => el('span', { textContent: name, className: id === v.id ? 'me' : '' })));
     kids.unshift(el('p', { className: 'big' }, n, 'out of 10')); kids.push(el('div', { className: 'zones' }, b, names));
-    kids.push(el('p', { textContent: `${PLAIN[v.id]}${ranked.length > 1 ? ` Weakest: ${lower(ranked[0].t.name)}. Strongest: ${lower(ranked.at(-1).t.name)}.` : ''}` }));
+    kids.push(el('p', { textContent: `${(ranked.length === 1 ? FEET : PLAIN)[v.id]}${ranked.length > 1 ? ` Weakest: ${lower(ranked[0].t.name)}. Strongest: ${lower(ranked.at(-1).t.name)}.` : ''}` }));
   } else kids.push(el('p', { textContent: `${noLabel(v)} The usual causes are a foot hidden behind the other one, cut off or blurred, too few steps, or a camera that is too far away.` }));
-  if (!A.used.whole) kids.push(el('p', { textContent: `Scored ${plural(A.used.steps, 'step')}, from ${A.used.seconds.toFixed(1)} of the ${(A.frames.length / A.fps).toFixed(1)} seconds. The rest was left out, because ${A.used.why === 'cropped' ? "the legs couldn't be followed there" : 'the person was turning or not walking away from the camera'}.` }));
-  if (known && Math.min(...['L', 'R'].map(f => A.sides['foot' + f].steps)) < 3) kids.push(el('p', { textContent: "This is a rough score, because a foot could only be measured on 2 steps. A longer clip would make it surer." }));
+  if (!A.used.whole) kids.push(el('p', { textContent: `Scored ${plural(A.used.steps, 'step')}, from ${A.used.seconds.toFixed(1)} of the ${(A.frames.length / A.fps).toFixed(1)} seconds. The rest was left out, because ${A.used.why === 'cropped' ? "the legs couldn't be followed there" : 'the person was turning there'}.` }));
+  if (known && ranked.length === 1 && aside('knee')) kids.push(el('p', { textContent: 'This was filmed from the side, so only the feet could be scored, and from there an angle can be off by about 10°. A clip from the front or from behind shows everything.' }));
+  if (known && v.missing.length) kids.push(el('p', { textContent: `This is a rough score, because the ${lower(SIDE[v.missing[0]])} foot couldn't be measured on at least 2 steps.` }));
+  else if (known && Math.min(...['L', 'R'].map(f => A.sides['foot' + f].steps)) < 3) kids.push(el('p', { textContent: "This is a rough score, because a foot could only be measured on 2 steps. A longer clip would make it surer." }));
   kids.push(el('p', { className: 'hint' }, 'Made for fun, not an official certification. ', how));
   $('verdict').replaceChildren(...kids); if (had) head.focus({ preventScroll: true });
 }
@@ -62,9 +67,9 @@ function buildRows() {
   S.open = null; $('traits').classList.remove('picked'); TRAITS.forEach(fillRow);
 }
 const WHY = {
-  way: () => "It wasn't clear which way the person was walking.",
+  side: () => 'The camera is too far to the side to see this. It shows from the front, from behind or at a small slant.',
   none: t => ({ trunk: 'The head and shoulders are cut off too often.', foot: 'The shoe was hidden, cut off or blurred in too many steps.' })[t.id] ?? "It wasn't visible clearly enough.",
-  thin: () => 'There was only 1 clear step, and it takes 2 to call it.',
+  thin: t => t.both ? 'The head and shoulders have to be in the picture for at least 2 steps of each foot.' : 'There was only 1 clear step, and it takes 2 to call it.',
   wobble: () => 'It changes too much from step to step to call.',
 };
 function setRow(id, score, marks, small) {
@@ -79,7 +84,7 @@ function fillRow(t) {
 
   // What it means here, what to try, then every step.
   const says = good.map(({ f, s }) => t.both ? `${say(t.id, s.v)}.` : `${SIDE[f]}: ${lower(say(t.id, s.v))}.`).join(' '), bad = all.filter(x => x.s.reason), score = traitScore(A.sides, t);
-  const miss = bad.length ? `${!t.both && good.length ? `${SIDE[bad[0].f]} foot: can't tell. ` : ''}${WHY[bad[0].s.reason](t)}` : '', close = good.some(x => x.s.near) ? ' This is close to a cutoff, so it could tip either way.' : '';
+  const miss = bad.length ? `${!t.both && good.length ? `${SIDE[bad[0].f]} foot: can't tell. ` : ''}${WHY[bad[0].s.reason === 'none' && aside(t.id) ? 'side' : bad[0].s.reason](t)}` : '', close = good.some(x => x.s.near) ? ' This is close to a cutoff, so it could tip either way.' : '';
   const steps = perStep(A, t), group = f => steps.filter(q => t.both || q.foot === f);
   r.chips = [];
   const chips = f => el('div', {}, ...group(f).map(q => {
@@ -112,14 +117,14 @@ function snap(i, foot, size, reach, r) {
     const c = el('canvas', { width: size, height: size }), q = c.getContext('2d'), l = A.legs[foot][i], seen = A.feet[i]?.[foot], shoe = seen?.fit ?? (seen?.toe && seen);
     if (S.A !== A) return c;
     await seek(A.thumbs, A.frames[i].t);
-    const mid = shoe ? { x: (shoe.toe.x + shoe.heel.x) / 2, y: (shoe.toe.y + shoe.heel.y) / 2 } : l.heel, w = A.legs.shank * reach, k = size / w, x = mid.x - w / 2, y = mid.y - w * 0.6;
+    const mid = r?.trait === 'knee' ? shape(A, r).aim : shoe ? { x: (shoe.toe.x + shoe.heel.x) / 2, y: (shoe.toe.y + shoe.heel.y) / 2 } : l.heel, w = A.legs.size[i] * reach, k = size / w, x = mid.x - w / 2, y = mid.y - w * 0.6;
     q.setTransform(k, 0, 0, k, -x * k, -y * k); q.drawImage(A.thumbs, 0, 0, A.W, A.H); q.setTransform(1, 0, 0, 1, 0, 0);
     if (r) stroke(q, shape(A, r).pts.map(p => ({ x: (p.x - x) * k, y: (p.y - y) * k })), tint(r.score), size / 46);
     return c;
   });
   queue = job.catch(() => {}); return job;
 }
-const shotFor = (r, size) => snap(r.frame, r.foot, size, 1.75, r);
+const shotFor = (r, size) => snap(r.frame, r.foot, size, r.trait === 'knee' ? 3 : 1.75, r);
 // --- Breakdown video -----------------------------------------------------------------
 let making = null, made = null;
 const MOVIE = 'Your walk in slow motion. It stops at the moments that decided your score, with an arrow and a short explanation at each one.';
@@ -162,9 +167,9 @@ $('card').addEventListener('click', async () => {
 
 // --- The fine print ------------------------------------------------------------------------
 function drawNotes() {
-  const { A } = S, list = el('ul'), add = (...t) => list.append(el('li', {}, ...t)), L = A.sides.footL, R = A.sides.footR, deg = A.heading.deg;
+  const { A } = S, list = el('ul'), add = (...t) => list.append(el('li', {}, ...t)), L = A.sides.footL, R = A.sides.footR;
   if (L.steps && R.steps) { const gap = Math.abs(L.v - R.v); add(gap < 8 ? `Both feet point about the same way: left ${brief('foot', L.v)}, right ${brief('foot', R.v)}.` : `The ${L.v > R.v ? 'left' : 'right'} foot turns out ${Math.round(gap)}° more than the other.`); }
-  if (A.heading.known && Math.abs(deg) > 6) add(`The walk heads about ${Math.round(Math.abs(deg))}° to the ${deg > 0 ? 'right' : 'left'} of where the camera points. Foot angles are corrected for that, so one foot can look straighter on screen than it is.`);
+  add(`The walk goes ${[...new Set(A.heading.views.map(v => heads(v.deg)))].join(', then ')}. Every foot angle is measured against that direction, not against the picture.`);
   if (A.slowed) add('This clip plays in slow motion, so no walking pace is shown.'); else if (A.pace < 150) add(`Pace: about ${Math.round(A.pace)} steps a minute.`);
   if (A.srcFps <= 30 && !A.slowed) add(`This clip is ${A.srcFps} frames a second, so the heel flick is only caught for a few frames. Slow motion would sharpen it.`);
   if (A.legs.shank < 110) add('The person is small in this picture, so every reading is rougher. Film closer or in higher quality.');
