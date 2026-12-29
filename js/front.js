@@ -37,4 +37,4 @@ addEventListener('walkword', e => { goal = e.detail === 'WOATA' ? 1 : 0; });
 getMan().then(m => {
   man = m; paint = m.painter(); draw(); canvas.classList.add('in'); wake();
   new IntersectionObserver(e => { seen = e.at(-1).isIntersecting; wake(); }).observe(canvas); new ResizeObserver(() => { draw(); wake(); }).observe(canvas); document.addEventListener('visibilitychange', wake);
-}, () => { canvas.hidden = true; });
+}).catch(() => { canvas.hidden = true; });

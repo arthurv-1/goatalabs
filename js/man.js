@@ -6,7 +6,7 @@ let loading = null;
 export const getMan = () => loading ??= load().catch(e => { loading = null; throw e; });
 
 async function load() {
-  const res = await fetch('model/man.bin'); if (!res.ok) throw new Error(`man ${res.status}`);
+  const res = await fetch(import.meta.resolve?.('../model/man.bin') ?? 'model/man.bin'); if (!res.ok) throw new Error(`man ${res.status}`);
   const raw = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), size = new DataView(raw).getUint32(0, true), info = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, size)));
   const bytes = new Uint8Array(raw); let at = 4 + size;
   // Numbers are stored as small steps from one to the next, low halves first.
