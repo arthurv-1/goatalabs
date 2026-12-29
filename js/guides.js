@@ -30,7 +30,7 @@ export function live(A, trait, i) {
       if (line) out.push({ pts: [line.heel, line.toe], score: r.score, dash: trait === 'foot' ? way(A, i, line.heel) : null });
     }
   } else if (trait === 'knee') {
-    for (const f of ['L', 'R']) { const l = A.legs[f][i], s = seg(f), r = own(f, s); out.push({ pts: [l.hip, l.knee, l.ankle], score: s?.phase === 'load' && r ? r.score : NaN, faint: !l.sure }); }
+    for (const f of ['L', 'R']) { const l = A.legs[f][i], s = seg(f), r = own(f, s); out.push({ pts: [l.hip, l.knee, l.ankle], score: r && (s.phase === 'load' || s.phase === 'push' && i <= r.frame + 2) ? r.score : NaN, faint: !l.sure }); }
   } else {
     const [L, R] = [A.legs.L[i], A.legs.R[i]], r = ['L', 'R'].map(f => own(f, seg(f))).find(Boolean), p = A.frames[i].pts;
     if (trait === 'trunk' && p) out.push({ pts: [mid(L.hip, R.hip), mid(p[11], p[12])], score: r?.score });

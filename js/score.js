@@ -17,6 +17,10 @@ export const LIMITS = {
 };
 export const BANDS = { goata: 6.5, woata: 4.5 }; // 6.5 and up is GOATA, below 4.5 is WOATA, 5.5 is the exact middle
 
+// The tracker puts every knee this much further out than it is, in % of leg length. Measured on the Blender man, whose
+// knees are known: the same on straight walks, turns and spins, and whether they cave in or bow out.
+const KNEE_OFF = 0.9;
+
 const round = (v, step) => Math.round(v / step) * step;
 const tenth = v => Math.round(v * 10 + 1e-6) / 10;
 const S_CURVE = Math.log(9 / (BANDS.goata - 1) - 1); // where 6.5 sits on the curve
@@ -42,7 +46,7 @@ export const TRAITS = [
   { id: 'flick', weight: 4, name: 'Heel flick', phases: ['flick'],
     goata: 'Heel moves outward or straight up, up to 5° inward', woata: 'Heel tips inward by more than 20°', from: 'Slide 12: "heel away" is the sign of a good push-off. Slide 20 shows it in a walk filmed from behind. Heel in as WOATA comes from GOATA\'s own posts',
     why: 'As the foot leaves the ground, the heel should move away from the other leg, not flip in towards it.', cue: 'Think "heel away". As the foot lifts, let the heel travel up and out while you push through the front of the foot.' },
-  { id: 'knee', weight: 2, rough: ROUGH, name: 'Leg bow', phases: ['load'],
+  { id: 'knee', weight: 2, rough: ROUGH, name: 'Knee direction', phases: ['load'],
     goata: '1% to 6% of leg length outward', woata: 'More than 2% inward', from: 'Slide 11: kneecap points out as the leg loads. Slide 4 shows a knee dropping in',
     why: 'While the leg takes your weight, GOATA looks for a slight outward bow at the knee, not a cave inward. A knee that turns in later, at push-off, is normal and is not marked down.', cue: 'As you load a leg, let the kneecap point slightly outward while the foot stays straight.' },
   { id: 'trunk', weight: 1, rough: ROUGH, both: true, name: 'Chest over foot', phases: ['load'],
@@ -60,13 +64,14 @@ export const METHOD = {
     'Every trait is scored from 1 to 10. 5.5 is the exact middle. 6.5 and up counts as GOATA, below 4.5 counts as WOATA, and anything between is in between.',
     'The scale flattens towards both ends. An 8 is already extremely good, and nobody gets a true 10 or a true 1.',
     'Every bar runs from 1 on the left to 10 on the right. The soft red ends are the rare extremes, so far right is rare and very good. The colour of the number says how good it is, from red to green.',
-    'The overall score is the average of every trait, and it alone decides the label. Foot direction and heel flick count four times and leg bow twice, because the slides back them best and the camera sees them best. Chest over foot counts once. When only one foot could be read, that trait counts half as much.',
+    'The overall score is the average of every trait, and it alone decides the label. Foot direction and heel flick count four times and knee direction twice, because the slides back them best and the camera sees them best. Chest over foot counts once. When only one foot could be read, that trait counts half as much.',
     'A label needs a clear look at both feet, on at least 2 steps each. If one foot is hidden or cut off, there is no label, however good the rest looks.',
     'Only the parts where the person walks away from the camera are scored. Turning, side views and walking towards the camera are left out, and the result says how much was used.',
     'Foot direction is measured on the whole shoe over every frame it is flat on the ground, and corrected for the camera looking down. Seen from above, feet look more turned out than they are.',
     '"Borderline" means the result is close enough to a cutoff that normal step-to-step change could tip it.',
     '"Can\'t tell" means the body part was hidden or cut off, there was only one clear step, the steps varied so much that they covered both GOATA and WOATA, or, for foot direction, it wasn\'t clear which way the person was walking.',
     'A foot that points outward also makes the sole look tilted as it lifts, so foot direction and heel flick often go together.',
+    'Ankle collapse, where the ankle rolls inward under your weight, matters in GOATA too. It is left out because even a big collapse moves the ankle by only a couple of pixels in a normal video, and loose shoes and shadows move the outline far more than that.',
     'If a line sits wrong on a foot, open that part, pick the step and fix the line.',
   ],
   sources: [
@@ -117,8 +122,8 @@ export function measure({ frames, H }, legs, feet, segs) {
   const pt = (i, k) => frames[i].pts?.[k];
   const legLen = median(legs.L.map(l => dist(l.hip, l.knee) + dist(l.knee, l.ankle)));
 
-  // The other shoe can cover this one when it is close by and nearer the camera.
-  const hiddenBy = (i, f) => { const a = legs[f][i].heel, b = legs[f === 'L' ? 'R' : 'L'][i].heel; return dist(a, b) < 0.55 * S && b.y > a.y - 0.05 * S; };
+  // The other leg can swing in front of this knee or ankle, and then their points can't be trusted.
+  const hiddenBy = (i, f) => { const { knee: k, ankle: a } = legs[f][i], b = legs[f === 'L' ? 'R' : 'L'][i]; return Math.min(off(k, b.hip, b.knee), off(k, b.knee, b.ankle), off(a, b.knee, b.ankle), off(a, b.ankle, b.heel)) < 0.12 * S; };
 
   const readings = [];
   const add = (seg, trait, v, frame, extra = {}) => readings.push({ foot: seg.foot, step: seg.step, num: seg.num, phase: seg.phase, trait, v, frame, ...extra });
@@ -153,11 +158,14 @@ export function measure({ frames, H }, legs, feet, segs) {
       if (best.length >= 2 && top > 0.14) { const m = median(best.map(h => h.v)), k = closest(best, m), h = best.find(b => b.i === k); add(seg, 'flick', m, k, { spread: spread(best.map(b => b.v)), n: best.length, line: { heel: h.hi, toe: h.lo } }); }
     }
     if (seg.phase === 'load') {
-      const knee = idx.filter(i => !legs[f][i].guessed && !hiddenBy(i, f)).map(i => {
+      // A knee caves in most once the leg carries all the weight, so skip the landing and look a little past this phase.
+      const n = idx.length, full = Array.from({ length: Math.ceil(0.9 * n) }, (_, k) => seg.from + Math.round(0.5 * n) + k).filter(i => i < frames.length);
+      const knee = full.filter(i => !legs[f][i].guessed && !hiddenBy(i, f)).map(i => {
         const { hip, knee: k, ankle } = legs[f][i], t = (k.y - hip.y) / (ankle.y - hip.y);
-        return { i, v: (k.x - (hip.x + (ankle.x - hip.x) * t)) * o / legLen * 100 };
+        return { i, v: (k.x - (hip.x + (ankle.x - hip.x) * t)) * o / legLen * 100 - KNEE_OFF };
       });
-      if (knee.length >= 2) { const m = median(knee.map(k => k.v)); add(seg, 'knee', m, closest(knee, m), { spread: spread(knee.map(k => k.v)), n: knee.length }); }
+      // No real knee sits a tenth of the leg off its line. That is the tracker slipping, mostly at the start of a turn.
+      const m = median(knee.map(k => k.v)); if (knee.length >= 2 && Math.abs(m) < 10) add(seg, 'knee', m, closest(knee, m), { spread: spread(knee.map(k => k.v)), n: knee.length });
       const mid = Math.round((seg.from + seg.to) / 2);
       const c = sway(seg); if (Number.isFinite(c)) add(seg, 'trunk', c, mid, { n: idx.length });
     }
@@ -173,6 +181,8 @@ export function footReading({ foot, step, num }, { v, n, spread, fits }) {
   regrade(r); return r;
 }
 
+// How far a point is from the line between two others.
+const off = (p, a, b) => { const x = b.x - a.x, y = b.y - a.y, t = Math.min(1, Math.max(0, ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1))); return Math.hypot(p.x - a.x - x * t, p.y - a.y - y * t); };
 const span = s => Array.from({ length: s.to - s.from + 1 }, (_, k) => s.from + k);
 const closest = (a, m) => a.reduce((p, q) => Math.abs(q.v - m) < Math.abs(p.v - m) ? q : p).i;
 

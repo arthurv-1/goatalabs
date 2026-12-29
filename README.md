@@ -45,7 +45,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 
 - 6.5 and up is GOATA, below 4.5 is WOATA, and 5.5 is the exact middle.
 - The scale flattens towards both ends, so nothing reaches 10 or 1. Perfectly straight feet score 8.2.
-- The overall score is a weighted average: foot direction and heel flick count 4 times, leg bow twice, chest over foot once.
+- The overall score is a weighted average: foot direction and heel flick count 4 times, knee direction twice, chest over foot once.
 - There is no label without a clear look at both feet, on at least 2 steps each.
 
 ## Where the scoring comes from
@@ -65,7 +65,9 @@ What counts as good follows [The GOATA Methodology slides](https://www.gomotiona
 - Foot angles move a few degrees from step to step, so trust the middle value over any single step.
 - A small or low-quality picture makes every reading rougher. If it isn't clear which way the person is walking, foot direction says "Can't tell".
 - The breakdown video needs an up-to-date Chrome, Edge or Safari. It has no sound and is always upright (1080 by 1920).
-- The inside ankle bone, hip level and foot spacing are left out, because one video from behind can't show them well enough.
+- Knee direction was checked on the Blender man with his knees caving in and bowing out by known amounts, walking straight, turning around and spinning. Every reading was within 1% of leg length of the truth. The tracker puts knees 0.9% too far out, so that is taken off (`KNEE_OFF`).
+- Ankle collapse (the inside ankle bone dropping in) is left out. Tipping the man's foot in by 12° moved the outline of his ankle by about 1% of the shin, or 2 pixels. On real clips the same ankle moves by 6% to 9% from step to step, because of loose shoes and shadows.
+- Hip level and foot spacing are left out, because one video from behind can't show them well enough.
 - Refreshing the page clears the result. Use "Save a picture" to keep it.
 
 ## Credits
