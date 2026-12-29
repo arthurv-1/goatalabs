@@ -1,0 +1,62 @@
+# goataLABS
+
+Upload a video of someone walking away from the camera. Every part of the walk gets a score from 1 to 10, the average decides the label, and you can download a slow-motion video that explains it.
+
+Live at https://arthurv-1.github.io/goatalabs/
+
+## Run it
+
+From this folder:
+
+    python -m http.server 8080
+
+Then open http://localhost:8080. Opening `index.html` directly won't work, because browsers block modules from plain files.
+
+It is a static site with no build step, so any static host can serve it. The video is processed in the browser and never uploaded. The first visit downloads about 46 MB of tracking models from Google and jsDelivr, then keeps them in the browser. Making the breakdown video also loads a small MP4 library (mp4-muxer) from jsDelivr.
+
+## Where things are
+
+- `js/score.js`: the traits, how much each one counts (`weight`), the cutoffs (`LIMITS`), where GOATA and WOATA start on the 1 to 10 scale (`BANDS`), and the wording and sources. Start here to tune what counts as GOATA.
+- `js/words.js`: shared wording, including the certified labels (`LABEL`) and every error message
+- `js/app.js`: choosing a video, the waiting screen, moving between screens
+- `js/player.js`: the video player, zooming to the picked part, and fixing a line
+- `js/report.js`: the overall score, the clickable row for each part, the ankle question and the scoring table
+- `js/guides.js`: which line to draw on the video for each part, used by the player, the video and the picture
+- `js/spectrum.js`: the only colours on the site. Bars run from 1 (left) to 10 (right), aquamarine in the middle and fading through soft red at both ends (`RARE`). Numbers and lines go from soft red to soft green (`RATING`)
+- `js/card.js`: the "Save a picture" image
+- `js/movie.js`: the breakdown video: which moments to pause at, the slow motion and the closing card
+- `js/callout.js`: the arrow, label and line drawing shared by the video, the picture and the start page
+- `js/hero.js` and `js/reveal.js`: the trail of light behind the headline, and fading sections in on scroll
+- `js/demo.js` and `js/walker.js`: the example on the start page and the figure it draws. The figure is a stand-in until the Blender model exists
+- `js/models.js`: downloads and stores the tracker
+- `js/pose.js`: reads the video and follows one person
+- `js/legs.js`: keeps left and right straight, removes glitches, smooths
+- `js/foot.js`: outlines each shoe and works out its angle
+- `js/gait.js`: finds landings and splits steps into parts
+
+## How the 1 to 10 scale works
+
+- 6.5 and up is GOATA, below 4.5 is WOATA, and 5.5 is the exact middle.
+- The scale flattens towards both ends, so nothing reaches 10 or 1. Perfectly straight feet score 8.2.
+- The overall score is a weighted average: foot direction and heel flick count 4 times, leg bow and the inside ankle bone twice, everything else once.
+- There is no label without at least 3 readings, one of them foot direction or heel flick.
+
+## Where the scoring comes from
+
+What counts as good follows [The GOATA Methodology slides](https://www.gomotionapp.com/canbyst/UserFiles/Image/QuickUpload/belleville-beast-dryland-foundations_086696.pdf). The slides give directions but no numbers for walking, and never use the word WOATA, so every cutoff is this site's own.
+
+"Certified GOATA" and "Certified WOATA" are this site's own labels. GOATA is a registered US trademark of GOATA Holdings, LLC. This project isn't connected to them, and its labels aren't their certification.
+
+## Known limits
+
+- Only views from behind. Front and side views are turned away.
+- At most 480 frames are checked: about 16 seconds at 30 frames a second, longer for slowed-down clips.
+- Foot angles move about 5 to 10 degrees from step to step, so trust the middle value over any single step.
+- A small or low-quality picture makes every reading rougher. If it isn't clear which way the person is walking, foot direction says "Can't tell".
+- The breakdown video needs an up-to-date Chrome, Edge or Safari. It has no sound and is always upright (1080 by 1920).
+- The inside ankle bone can't be tracked, so the viewer marks it by eye.
+- Refreshing the page clears the result. Use "Save a picture" to keep it.
+
+## Credits
+
+Funnel Display and Funnel Sans (the site) and TikTok Sans (labels in the breakdown video) are under the SIL Open Font License and stored in `assets/fonts/`.

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>goataLABS: is your walk GOATA or WOATA?</title>
+<meta name="description" content="Add a video of a walk. Every part gets a score from 1 to 10, and you get a slow-motion video that explains it.">
+<meta name="theme-color" content="#050506">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/funnel-display-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/funnel-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body data-at="start">
+<header class="top">
+  <p class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5V19M16 5v9.5"/></svg>goata<b>LABS</b></p>
+  <button id="again" class="btn small" type="button" hidden>Check another video</button>
+</header>
+<p id="status" class="sr" role="status"></p>
+
+<main>
+  <section id="start">
+    <div class="hero">
+      <canvas id="trail" aria-hidden="true"></canvas>
+      <div class="ask">
+        <h1><span class="sr">How straight do you walk?</span><span aria-hidden="true"><span class="w" style="--n:0">How</span> <span class="str"><i style="--i:0;--r:-1">s</i><i style="--i:1;--r:1">t</i><i style="--i:2;--r:-1">r</i><i style="--i:3;--r:1">a</i><i style="--i:4;--r:-1">i</i><i style="--i:5;--r:1">g</i><i style="--i:6;--r:-1">h</i><i style="--i:7;--r:1">t</i></span><br><span class="w" style="--n:2">do</span> <span class="w" style="--n:3">you</span> <span class="w" style="--n:4">walk?</span></span></h1>
+        <p class="lede"><span class="w" style="--n:7">Film someone walking away from you. Every part of the walk gets a score, and the total says GOATA or WOATA.</span></p>
+        <div class="row w" style="--n:9">
+          <label id="drop" class="drop">
+            <input id="file" type="file" accept="video/*,.mov,.mp4,.m4v,.webm">
+            <span class="btn main">Choose a video</span>
+          </label>
+          <a class="btn" href="#example">See an example</a>
+          <button id="last" class="btn" type="button" hidden>Back to the last result</button>
+        </div>
+        <p class="hint w" style="--n:10"><span class="mouse">You can also drop a video anywhere on this page. </span>It stays on this device.</p>
+        <div id="error" class="error" role="alert" hidden><p id="errorText"></p><button id="retry" class="btn small" type="button">Try again</button></div>
+      </div>
+    </div>
+
+    <section class="band" id="example" tabindex="-1" aria-labelledby="exampleTitle">
+      <div class="intro rv">
+        <h2 id="exampleTitle">Every part gets its own score.</h2>
+        <p id="meaning"></p>
+      </div>
+      <div class="demo rv">
+        <div class="demo-stage">
+          <canvas id="demoView" role="img" aria-label="An example walk seen from behind, drawn as lines of light. It freezes on the part you pick."></canvas>
+        </div>
+        <div class="demo-side">
+          <div class="demo-keys">
+            <div id="demoPick" class="pick" role="group" aria-label="Example walk"><button type="button" data-walk="woata" aria-pressed="true">WOATA walk</button><button type="button" data-walk="goata" aria-pressed="false">GOATA walk</button></div>
+            <button id="demoPlay" class="round" type="button" aria-label="Pause the example"></button>
+          </div>
+          <div id="board"></div>
+          <p class="hint">A made-up example. Further right is better. Pick a part to see it.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="tips" tabindex="-1" aria-labelledby="tipsTitle">
+      <h2 id="tipsTitle" class="rv">Film it like this.</h2>
+      <ul class="tips">
+        <li class="rv"><b>From directly behind</b>Hold the camera at waist to chest height.</li>
+        <li class="rv"><b>Head to heels in frame</b>The whole time, for at least 6 steps.</li>
+        <li class="rv"><b>In slow motion if you can</b>The heel flick only lasts about a fifth of a second.</li>
+        <li class="rv"><b>In shorts</b>With shoes that stand out from the ground.</li>
+        <li class="rv"><b>Trimmed to the walk</b>The first 480 frames are checked. That is about 16 seconds at normal speed.</li>
+      </ul>
+    </section>
+  </section>
+
+  <section id="working" hidden aria-labelledby="stageName">
+    <p id="percent" class="percent" aria-hidden="true"></p>
+    <h1 id="stageName" tabindex="-1"></h1>
+    <progress id="bar" max="1" value="0" aria-labelledby="stageName"></progress>
+    <p class="hint" id="stageNote"></p>
+    <div><button id="cancel" class="btn small" type="button">Cancel</button></div>
+  </section>
+
+  <section id="results" hidden>
+    <div class="split">
+      <div class="player" id="player" role="group" aria-label="Video player">
+        <div class="stage" id="stage">
+          <canvas id="view" role="img"></canvas>
+          <p id="cap" class="cap" aria-live="polite"></p>
+          <button id="zoom" class="btn small zoom" type="button"></button>
+          <button id="hHeel" class="handle" type="button" hidden><span>Heel</span></button>
+          <button id="hToe" class="handle" type="button" hidden><span>Toes</span></button>
+          <div id="editbar" class="editbar" hidden>
+            <p id="editText" role="status"></p>
+            <div class="row"><button id="done" class="btn main small" type="button">Done</button><button id="undo" class="btn small" type="button">Put the line back</button></div>
+          </div>
+        </div>
+        <div class="controls">
+          <button id="play" class="round" type="button"></button>
+          <div class="track"><div id="dots" class="dots" aria-hidden="true"></div><input id="scrub" type="range" min="0" step="1" value="0" aria-label="Position in the walk"></div>
+          <div id="speed" class="pick" role="group" aria-label="Speed"><button type="button" data-speed="0.25" aria-pressed="true">¼×</button><button type="button" data-speed="0.5" aria-pressed="false">½×</button><button type="button" data-speed="1" aria-pressed="false">1×</button></div>
+        </div>
+      </div>
+
+      <div class="panel" id="report" tabindex="-1">
+        <div id="verdict" class="overall"></div>
+        <div id="traits"></div>
+      </div>
+    </div>
+
+    <section class="band share" id="movie" aria-labelledby="movieTitle">
+      <div class="rv">
+        <h2 id="movieTitle">Take it with you.</h2>
+        <p id="movieText"></p>
+        <progress id="movieBar" max="1" value="0" aria-labelledby="movieTitle" hidden></progress>
+        <div class="row"><button id="movieMake" class="btn main" type="button">Make the video</button><a id="movieSave" class="btn main" download="goatalabs-breakdown.mp4" hidden>Download</a><button id="movieShare" class="btn" type="button" hidden>Share</button><button id="movieStop" class="btn" type="button" hidden>Cancel</button><button id="card" class="btn" type="button">Save a picture</button></div>
+        <p id="movieSaid" class="hint" role="status"></p>
+      </div>
+      <video id="movieView" controls playsinline loop muted hidden></video>
+    </section>
+
+    <section class="band fine">
+      <details class="rv"><summary>About this clip</summary><div id="notes"></div></details>
+      <details class="rv" id="method"><summary>How this is scored</summary><div id="methodBody"></div></details>
+    </section>
+  </section>
+</main>
+
+<footer><p>goataLABS is an independent project, made for fun. It isn't connected to GOATA, its labels aren't an official certification, and it isn't medical advice.</p></footer>
+<script type="module" src="js/hero.js"></script>
+<script type="module" src="js/reveal.js"></script>
+<script type="module" src="js/app.js"></script>
+<script type="module" src="js/demo.js"></script>
+</body>
+</html>

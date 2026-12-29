@@ -1,0 +1,9 @@
+# Clips stay on this computer
+*.mov
+*.mp4
+*.webm
+
+# Working notes and tool state
+.impeccable/
+reports/
+research_notes/
