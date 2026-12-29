@@ -55,9 +55,11 @@ footer { max-width: 1360px; margin: auto; padding: 40px var(--gutter) 56px; colo
 .error { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; max-width: 620px; margin-top: 22px; padding: 16px 20px; border: 1px solid #6b332f; border-radius: 18px; background: #170b0b; color: #ffd3cf; }
 .over::after { content: "Drop your video"; position: fixed; inset: 14px; z-index: 20; display: grid; place-items: center; border: 2px solid #fff; border-radius: 26px; background: rgb(5 5 6 / .9); font: 600 clamp(2.2rem, 7vw, 5rem) var(--sign); letter-spacing: -.04em; pointer-events: none; }
 
-/* Words land when the page loads. "straight" starts with its letters turned out, like feet, and each pair straightens. */
+/* The page opens out of focus for half a second, then sharpens. As it does, the letters of the big word, which start
+   turned out like feet, straighten one by one.
+   js/headline.js swaps it between GOATA and WOATA. */
 .w { display: inline-block; } .row.w { display: flex; } p.w { display: block; }
-.str { display: inline-block; white-space: nowrap; } .str i { display: inline-block; font-style: normal; transform-origin: 50% 88%; }
+.str { display: inline-block; white-space: nowrap; color: #6fdf98; } .str.woata { color: #ff6b66; } .str i:nth-child(4) { margin-inline: -.055em; } .str i { display: inline-block; font-style: normal; transform-origin: 50% 88%; }
 .band { max-width: 1360px; margin: auto; padding: clamp(80px, 12vw, 150px) var(--gutter) 0; scroll-margin-top: 0; }
 .intro { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px 64px; align-items: end; margin-bottom: 48px; } .intro p { color: var(--soft); text-wrap: pretty; }
 .demo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); overflow: hidden; border: 1px solid var(--line); border-radius: 26px; background: var(--panel); }
@@ -141,9 +143,13 @@ table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.
 }
 @keyframes pop { from { opacity: 0; transform: scale(.2); } }
 @media (prefers-reduced-motion: no-preference) {
-  .w { animation: land .95s var(--out) both; animation-delay: calc(var(--n) * 85ms + 80ms); }
-  .str i { animation: straighten 1s var(--out) both; animation-delay: calc(var(--i) * 95ms + 260ms); }
-  @keyframes land { from { opacity: 0; transform: translateY(.5em); filter: blur(12px); } }
+  .w { animation: land .95s var(--out) both; animation-delay: calc(var(--n) * 25ms); }
+  body::after { content: ""; position: fixed; inset: 0; z-index: 99; pointer-events: none; animation: focus 1.15s both; }
+  @keyframes focus { 0%, 44% { -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); } 99% { visibility: visible; } to { -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); visibility: hidden; } }
+  .str i { animation: settle 1s var(--out) both; animation-delay: calc(var(--i) * 95ms + 620ms); } .str.next i { animation: straighten 1s var(--out) both; animation-delay: calc(var(--i) * 95ms); } .str.off i { animation: turnout .3s ease-in both; animation-delay: calc(var(--i) * 28ms); }
+  @keyframes turnout { to { opacity: 0; transform: translateY(-.12em) rotate(calc(var(--r) * 24deg)); filter: blur(8px); } }
+  @keyframes settle { from { transform: rotate(calc(var(--r) * 21deg)); } }
+  @keyframes land { from { opacity: 0; transform: translateY(.5em); } }
   @keyframes straighten { 0% { opacity: 0; transform: translateY(.16em) rotate(calc(var(--r) * 24deg)); filter: blur(8px); } 35% { opacity: 1; transform: rotate(calc(var(--r) * 21deg)); filter: none; } }
   .js .rv { opacity: 0; transform: translateY(calc(var(--from, 1) * 48px)); filter: blur(10px); transition: opacity .8s var(--out), transform .8s var(--out), filter .8s var(--out); } .js .rv.in { opacity: 1; transform: none; filter: none; }
 }

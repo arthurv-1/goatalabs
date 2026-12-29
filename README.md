@@ -26,7 +26,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `js/card.js`: the "Save a picture" image
 - `js/movie.js`: the breakdown video: which moments to pause at, the slow motion and the closing card
 - `js/callout.js`: the arrow, label and line drawing shared by the video, the picture and the start page
-- `js/hero.js` and `js/reveal.js`: the trail of light behind the headline, and fading sections in on scroll
+- `js/hero.js`, `js/headline.js` and `js/reveal.js`: the trail of light on the start page, the headline that switches between GOATA and WOATA, and fading sections in on scroll
 - `js/demo.js` and `js/walker.js`: the example on the start page and the figure it draws. The figure is a stand-in until the Blender model exists
 - `js/models.js`: downloads and stores the tracker
 - `js/pose.js`: reads the video and follows one person
