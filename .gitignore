@@ -7,3 +7,10 @@
 .impeccable/
 reports/
 research_notes/
+
+# Blender leftovers
+*.blend1
+__pycache__/
+
+# The first version, with shorts and shoes
+blender/man.blend

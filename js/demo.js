@@ -1,16 +1,17 @@
-// The example on the start page: someone walking, scanned in light, freezing on one part at a time while its score fills in.
+// The example on the start page: the hologram man walking, freezing on one part at a time while its score fills in.
 // Everything on screen is worked out from one clock, so it can pause, jump and hold still cleanly.
 import { TERMS, scoreOf, verdict } from './score.js';
 import { $, el, LABEL, TRAIT, ICONS, upper, brief, out, explain } from './words.js';
 import { tint, bar, setBar, place } from './spectrum.js';
-import { WALKS, SPEED, camera, pose, drawFigure, drawFloor, marks } from './walker.js';
+import { getMan, camera, drawFloor } from './man.js';
+import { READINGS } from './pictures.js';
 import { TEXT, mix, ease, glide, part, stroke, box } from './callout.js';
 
-// The readings match how each walker is built, and go through the same scoring as a real clip.
-const VALUES = { woata: { foot: 27, flick: 40, knee: -3, hip: 9 }, goata: { foot: 2, flick: -14, knee: 2.8, hip: 2 } };
+// Measured on the man himself at each freeze, and put through the same scoring as a real clip.
+const VALUES = READINGS;
 // Which foot, and how many walking cycles in, each freeze happens.
-const STOPS = [{ trait: 'foot', foot: 'R', at: 0.84 }, { trait: 'flick', foot: 'R', at: 1.21 }, { trait: 'knee', foot: 'L', at: 2.22 }, { trait: 'hip', foot: 'R', at: 2.74 }];
-const HOLD = 2.6, ZOOM = { foot: 2, flick: 1.9, knee: 1.45, hip: 1.5 };
+const STOPS = [{ trait: 'foot', foot: 'R', at: 0.84 }, { trait: 'flick', foot: 'R', at: 1.18 }, { trait: 'knee', foot: 'L', at: 2.22 }, { trait: 'hip', foot: 'R', at: 2.74 }];
+const HOLD = 2.6, ZOOM = { foot: 3.3, flick: 3.1, knee: 1.6, hip: 1.8 };
 
 const LINE = []; let total = 0;
 { let from = 0; for (const s of STOPS) { const take = 0.55 + (s.at - from) * 0.95; LINE.push({ walk: [from, s.at], take }, { stop: s, take: HOLD }); from = s.at; } LINE.push({ walk: [from, from + 2.4], take: 3.6, end: true }); }
@@ -23,7 +24,7 @@ const READ = Object.fromEntries(Object.entries(VALUES).map(([walk, v]) => {
 }));
 
 const canvas = $('demoView'), g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)');
-let walk = 'woata', clock = 0, playing = !still.matches, seen = false, last = 0, raf = 0, W = 0, H = 0, shown = '';
+let man = null, walk = 'woata', clock = 0, playing = !still.matches, seen = false, last = 0, raf = 0, W = 0, H = 0, shown = '';
 $('meaning').textContent = TERMS;
 
 // --- Score rows, the same ones the results use ------------------------------------
@@ -60,19 +61,22 @@ function draw() {
   const cycles = stop ? stop.at : mix(...seg.walk, k === 0 ? 1 - (1 - u) ** 1.7 : seg.end ? u ** 1.25 : glide(u)); // arrive already walking, ease into every freeze
   board(count, stop ? STOPS.indexOf(stop) : -1, (seg.end && h > 0.25) || (!playing && !!stop));
 
-  const dpr = canvas.width / W, cam = camera(H * 1.62, W * 0.5, H * 0.56), P = pose(WALKS[walk], cycles), m = stop ? marks(cam, P, stop.foot) : null;
-  const pair = stop && { foot: [m.heel, m.toe], flick: [m.heel, m.toe], knee: [m.knee, m.knee], hip: m.hips }[stop.trait], aim = stop && { x: (pair[0].x + pair[1].x) / 2, y: (pair[0].y + pair[1].y) / 2 };
-  const z = stop ? ease(h / 0.6) * (1 - glide((h - HOLD + 0.4) / 0.4)) : 0, s = stop ? mix(1, ZOOM[stop.trait], z) : 1, to = stop && { x: mix(aim.x, W * 0.5, z), y: mix(aim.y, H * 0.58, z) }, on = p => stop ? { x: to.x + (p.x - aim.x) * s, y: to.y + (p.y - aim.y) * s } : p;
+  if (!man) return;
+
+  const dpr = canvas.width / W, wide = camera(H * 1.62, W * 0.5, H * 0.56), P = man.pose(walk, cycles), at = (cam, name, foot = stop.foot) => cam(P.pts[name + foot]);
+  // Which two points each part is measured between. The camera moves in on the middle of them.
+  const ends = cam => ({ foot: () => [at(cam, 'heel'), at(cam, 'toe')], flick: () => [at(cam, 'heelSole'), at(cam, 'toeSole')], knee: () => [at(cam, 'knee'), at(cam, 'knee')], hip: () => [at(cam, 'hip', 'L'), at(cam, 'hip', 'R')] })[stop.trait]();
+  const z = stop ? ease(h / 0.6) * (1 - glide((h - HOLD + 0.4) / 0.4)) : 0; let cam = wide;
+  if (stop) { const [a, b] = ends(wide), aim = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; cam = wide.zoomed(aim, { x: mix(aim.x, W * 0.5, z), y: mix(aim.y, H * 0.56, z) }, mix(1, ZOOM[stop.trait], z)); }
 
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  // Zooming moves the camera's points instead of the canvas, so the lines stay thin.
-  const near = p => { const q = cam(p), o = on(q); return { ...o, k: q.k * s, deep: q.deep }; }, fade = seg.end ? 1 - glide((u - 0.92) / 0.08) : k === 0 ? glide(h / 0.5) : 1;
-  g.globalAlpha = fade; drawFloor(g, near, P); drawFigure(g, near, P, 1 - 0.42 * z); g.globalAlpha = 1;
+  const fade = seg.end ? 1 - glide((u - 0.92) / 0.08) : k === 0 ? glide(h / 0.5) : 1, dim = 1 - 0.22 * z;
+  drawFloor(g, cam, cycles * man.info.step, fade * dim, { gap: man.info.step / 4 }); const him = man.draw(P, cam, W, H, dpr, fade * dim); if (him) g.drawImage(him, 0, 0, W, H);
   if (!stop) return;
 
   const r = READ[walk].rows[STOPS.indexOf(stop)], color = tint(r.score), lt = glide(part(h, 0.3, 0.75)); g.save(); g.globalAlpha = 1 - part(h, HOLD - 0.35, HOLD - 0.1);
-  const pts = { foot: [m.heel, m.toe], flick: [m.heel, m.toe], knee: [m.hip, m.knee, m.ankle], hip: (([a, b]) => { const dx = (b.x - a.x) * 0.55, dy = (b.y - a.y) * 0.55; return [{ x: a.x - dx, y: a.y - dy }, { x: b.x + dx, y: b.y + dy }]; })(m.hips) }[stop.trait].map(on);
-  if (stop.trait === 'foot') stroke(g, [on(m.heel), on(m.ahead)], '#fff', 2.5, lt, [2.6, 3]); if (stop.trait === 'knee') stroke(g, [on(m.hip), on(m.ankle)], '#fff', 2, lt, [2.6, 3]);
+  const pts = { foot: ends(cam), flick: ends(cam), knee: ['hip', 'knee', 'ankle'].map(n => at(cam, n)), hip: (([a, b]) => { const dx = (b.x - a.x) * 0.55, dy = (b.y - a.y) * 0.55; return [{ x: a.x - dx, y: a.y - dy }, { x: b.x + dx, y: b.y + dy }]; })(['L', 'R'].map(f => at(cam, 'hip', f))) }[stop.trait];
+  if (stop.trait === 'foot') stroke(g, [at(cam, 'heel'), cam(P.pts['heel' + stop.foot].map((v, i) => v + (i === 2 ? 0.62 : 0)))], '#fff', 2.5, lt, [2.6, 3]); if (stop.trait === 'knee') stroke(g, [at(cam, 'hip'), at(cam, 'ankle')], '#fff', 2, lt, [2.6, 3]);
   g.shadowColor = color; g.shadowBlur = 18; stroke(g, pts, color, 6, lt); g.shadowBlur = 0;
   // One line of explanation, always in the same place.
   const words = explain(stop.trait, r.v, r.grade ?? (r.score >= 6.5 ? 'goata' : 'woata')); g.globalAlpha *= part(h, 0.55, 0.9); g.font = `500 16px ${TEXT}`; g.textBaseline = 'middle';
@@ -81,12 +85,12 @@ function draw() {
 
 // --- Clock ----------------------------------------------------------------------
 function tick(now) {
-  raf = 0; if (!playing || !seen || document.hidden) return;
+  raf = 0; if (!playing || !seen || !man || document.hidden) return;
   clock += Math.min(0.05, (now - last) / 1000); last = now;
   if (clock >= total) { clock = 0; walk = walk === 'woata' ? 'goata' : 'woata'; }
   draw(); raf = requestAnimationFrame(tick);
 }
-const wake = () => { if (!raf && playing && seen && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(tick); } };
+const wake = () => { if (!raf && playing && seen && man && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(tick); } };
 function setPlay(on) { playing = on; $('demoPlay').innerHTML = ICONS[on ? 'pause' : 'play']; $('demoPlay').setAttribute('aria-label', on ? 'Pause the example' : 'Play the example'); wake(); }
 
 $('demoPlay').addEventListener('click', () => { setPlay(!playing); draw(); });
@@ -95,3 +99,4 @@ new IntersectionObserver(e => { seen = e.at(-1).isIntersecting; wake(); }, { thr
 document.addEventListener('visibilitychange', wake); new ResizeObserver(resize).observe(canvas);
 if (!playing) clock = holdOf(1) + 1.4;
 setPlay(playing); resize();
+getMan().then(m => { man = m; draw(); wake(); }, () => { setPlay(false); canvas.before(el('p', { className: 'demo-off', textContent: "The walking man couldn't be drawn in this browser. The scores still work." })); });

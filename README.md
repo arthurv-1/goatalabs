@@ -27,7 +27,10 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `js/movie.js`: the breakdown video: which moments to pause at, the slow motion and the closing card
 - `js/callout.js`: the arrow, label and line drawing shared by the video, the picture and the start page
 - `js/hero.js`, `js/headline.js` and `js/reveal.js`: the trail of light on the start page, the headline that switches between GOATA and WOATA, and fading sections in on scroll
-- `js/demo.js` and `js/walker.js`: the example on the start page and the figure it draws. The figure is a stand-in until the Blender model exists
+- `js/man.js` and `model/man.bin`: the hologram man, drawn live so he stays sharp at any zoom. The file holds his body and both walks
+- `js/demo.js`: the example on the start page
+- `js/pictures.js`: the "What gets scored" and "Film it like this" pictures. `READINGS` there are measured on the man himself, so change them if his walk changes
+- `blender/man.py`: builds the man and both walks in Blender (`WALKS` holds how GOATA and WOATA differ). `blender/video.py` makes the side-by-side video. To update the site's copy: `blender -b --factory-startup --python blender/man.py -- <folder> web`, then copy `man.bin` into `model/`. The body is MakeHuman's, free to use (CC0)
 - `js/models.js`: downloads and stores the tracker
 - `js/pose.js`: reads the video and follows one person
 - `js/legs.js`: keeps left and right straight, removes glitches, smooths
