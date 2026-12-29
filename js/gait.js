@@ -67,3 +67,11 @@ export function findPhases({ landings, step }, n) {
   }
   return out.sort((a, b) => a.from - b.from);
 }
+
+// The frames in which a foot lies flat on the ground: from just after landing until the heel starts to lift.
+export function findStances(segs, { step }, n) {
+  return segs.filter(s => s.phase === 'load').map(({ foot, step: id, num, from, to }) => {
+    const a = Math.max(0, from - Math.round(0.1 * step)), b = Math.min(n - 1, to + Math.round(0.12 * step));
+    return { foot, step: id, num, frames: Array.from({ length: b - a + 1 }, (_, k) => a + k) };
+  });
+}

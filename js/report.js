@@ -1,6 +1,6 @@
 // Everything beside and below the player: the overall score, a row for each part, the video and the method.
 import { seek } from './pose.js';
-import { TRAITS, METHOD, MARKED, summarise, traitScore, verdict } from './score.js';
+import { TRAITS, METHOD, summarise, traitScore, verdict } from './score.js';
 import { $, el, SIDE, TRAIT, LABEL, ERRORS, ICONS, lower, upper, plural, say, brief, both, out, AIM } from './words.js';
 import { tint, bar, place } from './spectrum.js';
 import { stroke } from './callout.js';
@@ -11,7 +11,7 @@ import { makeMovie } from './movie.js';
 
 let player = null;
 export function start(p) { player = p; }
-export const result = () => verdict(S.A.sides, S.marks);
+export const result = () => verdict(S.A.sides);
 
 export function draw() {
   S.A.sides = summarise(S.A.readings, S.A.heading.known);
@@ -23,9 +23,14 @@ export function open() { const t = TRAITS.find(q => S.A.sides && worst(S.A, q));
 export function corrected(r) { S.A.sides = summarise(S.A.readings, S.A.heading.known); drawOverall(); fillRow(TRAIT[r.trait]); drawNotes(); staleMovie(); shown(S.pinned); }
 
 // --- Overall ---------------------------------------------------------------------
-export const PLAIN = { goata: 'Mostly the GOATA pattern: feet straight, inside ankles high, heels moving away.', woata: 'Mostly the reverse of GOATA, which wants feet straight, inside ankles high and heels moving away.', mixed: 'Part GOATA, part the reverse.' };
+export const PLAIN = { goata: 'Mostly the GOATA pattern: feet straight, heels moving away.', woata: 'Mostly the reverse of GOATA, which wants feet straight and heels moving away.', mixed: 'Part GOATA, part the reverse.' };
 export const NOTE = "Our own score, made for fun. It isn't an official GOATA certification, isn't connected to GOATA and isn't medical advice.";
 
+// Why there is no label: it needs a clear look at both feet.
+function noLabel(v) {
+  if (v.missing.length) return `${v.missing.length > 1 ? 'Neither foot' : `The ${lower(SIDE[v.missing[0]])} foot`} could${v.missing.length > 1 ? '' : "n't"} be measured on at least 2 steps, and a label needs both feet.`;
+  return v.clear ? `Only ${plural(v.n, 'reading')} came out clear enough, and a label needs at least 3.` : 'Foot direction changed too much from step to step to call, and a label needs it.';
+}
 function drawOverall() {
   const { A } = S, v = result(), known = Number.isFinite(v.score), had = document.activeElement === $('verdict').querySelector('h1');
   const ranked = TRAITS.map(t => ({ t, s: traitScore(A.sides, t) })).filter(x => Number.isFinite(x.s)).sort((a, b) => a.s - b.s);
@@ -37,37 +42,38 @@ function drawOverall() {
     const names = el('span', { className: 'names', aria: { hidden: true } }, ...[['woata', 'WOATA'], ['mixed', 'Mixed'], ['goata', 'GOATA']].map(([id, name]) => el('span', { textContent: name, className: id === v.id ? 'me' : '' })));
     kids.unshift(el('p', { className: 'big' }, n, 'out of 10')); kids.push(el('div', { className: 'zones' }, b, names));
     kids.push(el('p', { textContent: `${PLAIN[v.id]}${ranked.length > 1 ? ` Weakest: ${lower(ranked[0].t.name)}. Strongest: ${lower(ranked.at(-1).t.name)}.` : ''}` }));
-  } else kids.push(el('p', { textContent: `${v.n < 3 ? `Only ${plural(v.n, 'reading')} came out clear enough, and a label needs at least 3.` : 'Neither foot direction nor heel flick came out clearly, and a label needs at least one of them.'} The usual causes are too few steps, feet hidden or blurred, or a camera that is too far away.` }));
+  } else kids.push(el('p', { textContent: `${noLabel(v)} The usual causes are a foot hidden behind the other one, cut off or blurred, too few steps, or a camera that is too far away.` }));
+  if (!A.used.whole) kids.push(el('p', { textContent: `Scored ${plural(A.used.steps, 'step')}, from ${Math.round(A.used.seconds)} of the ${Math.round(A.frames.length / A.fps)} seconds. The rest was left out, because the person was turning or not walking away from the camera.` }));
   kids.push(el('p', { className: 'hint' }, 'Made for fun, not an official certification. ', how));
   $('verdict').replaceChildren(...kids); if (had) head.focus({ preventScroll: true });
 }
 
 // --- One row for each part -----------------------------------------------------------
-const rows = {}, ANKLE = { id: 'ankle', name: 'Inside ankle' };
+const rows = {};
 function buildRows() {
-  $('traits').replaceChildren(...[...TRAITS.slice(0, 2), ANKLE, ...TRAITS.slice(2)].map(t => {
+  $('traits').replaceChildren(...TRAITS.map(t => {
     const small = el('small'), n = el('b', { className: 'n' }), scale = el('span', { className: 'slot' }), more = el('div', { className: 'more-in' }), chev = el('span'); chev.innerHTML = ICONS.chevron;
     const b = el('button', { type: 'button', className: 'trait-row', aria: { expanded: false, controls: `more-${t.id}` } }, el('span', { className: 'nm' }, t.name, small), scale, n, chev.firstChild);
     const e = el('div', { className: 'trait' }, el('h3', {}, b), el('div', { className: 'more', id: `more-${t.id}` }, el('div', {}, more)));
     b.onclick = () => pick(S.open === t.id ? null : t.id); rows[t.id] = { e, b, small, n, scale, more, chips: [] };
     return e;
   }));
-  S.open = null; $('traits').classList.remove('picked'); TRAITS.forEach(fillRow); buildAnkles();
+  S.open = null; $('traits').classList.remove('picked'); TRAITS.forEach(fillRow);
 }
 const WHY = {
   way: () => "It wasn't clear which way the person was walking.",
-  none: t => t.id === 'trunk' ? 'The head and shoulders are cut off too often.' : "It wasn't visible clearly enough.",
+  none: t => ({ trunk: 'The head and shoulders are cut off too often.', foot: 'The shoe was hidden, cut off or blurred in too many steps.' })[t.id] ?? "It wasn't visible clearly enough.",
   thin: () => 'There was only 1 clear step, and it takes 2 to call it.',
   wobble: () => 'It changes too much from step to step to call.',
 };
 function setRow(id, score, marks, small) {
   const r = rows[id]; r.scale.replaceWith(r.scale = bar(marks)); r.small.textContent = small;
-  r.n.textContent = Number.isFinite(score) ? out(score) : id === 'ankle' ? 'You decide' : "Can't tell"; r.n.classList.toggle('none', !Number.isFinite(score)); r.n.style.color = Number.isFinite(score) ? tint(score) : '';
+  r.n.textContent = Number.isFinite(score) ? out(score) : "Can't tell"; r.n.classList.toggle('none', !Number.isFinite(score)); r.n.style.color = Number.isFinite(score) ? tint(score) : '';
 }
 function fillRow(t) {
   const { A } = S, all = (t.both ? ['B'] : ['L', 'R']).map(f => ({ f, s: A.sides[t.id + f] })), good = all.filter(x => !x.s.reason), r = rows[t.id];
   const marks = good.map(({ f, s }) => ({ at: place(s.score), name: f === 'B' ? '' : f }));
-  const short = !good.length ? '' : t.id === 'hip' ? `Within ${Math.max(1, Math.round(Math.abs(good[0].s.v)))}°` : t.both ? upper(brief(t.id, good[0].s.v)) : both(t.id, good.map(x => x.s));
+  const short = !good.length ? '' : t.both ? upper(brief(t.id, good[0].s.v)) : both(t.id, good.map(x => x.s));
   setRow(t.id, traitScore(A.sides, t), marks, short);
 
   // What it means here, what to try, then every step.
@@ -90,19 +96,19 @@ function fillRow(t) {
 function pick(id) {
   S.open = id; $('traits').classList.toggle('picked', !!id);
   for (const [k, r] of Object.entries(rows)) { r.e.classList.toggle('on', k === id); r.b.setAttribute('aria-expanded', k === id); r.e.querySelector('.more').inert = k !== id; }
-  if (!id || id === 'ankle') { if (id && !rows.ankle.loaded) { rows.ankle.loaded = true; for (const c of rows.ankle.more.querySelectorAll('canvas')) c.fill(); } return player.clear(); }
+  if (!id) return player.clear();
   const s = worst(S.A, TRAIT[id]); return s ? player.show(example(s)) : player.clear(id);
 }
 // Marks the step that is on screen right now.
 export function shown(r) { for (const row of Object.values(rows)) for (const c of row.chips) c.b.setAttribute('aria-pressed', !!r && c.q.trait === r.trait && c.q.foot === r.foot && c.q.step === r.step); }
 
-// --- Inside ankle bone, which only a person can judge -------------------------------------
+// --- Stills for the saved picture ----------------------------------------------------------
 // One hidden copy of the video makes every still, one at a time, so the player is never disturbed.
 let queue = Promise.resolve();
 function snap(i, foot, size, reach, r) {
   const { A } = S;
   const job = queue.then(async () => {
-    const c = el('canvas', { width: size, height: size }), q = c.getContext('2d'), l = A.legs[foot][i], shoe = A.feet[i]?.[foot];
+    const c = el('canvas', { width: size, height: size }), q = c.getContext('2d'), l = A.legs[foot][i], seen = A.feet[i]?.[foot], shoe = seen?.fit ?? (seen?.toe && seen);
     if (S.A !== A) return c;
     await seek(A.thumbs, A.frames[i].t);
     const mid = shoe ? { x: (shoe.toe.x + shoe.heel.x) / 2, y: (shoe.toe.y + shoe.heel.y) / 2 } : l.heel, w = A.legs.shank * reach, k = size / w, x = mid.x - w / 2, y = mid.y - w * 0.6;
@@ -113,32 +119,6 @@ function snap(i, foot, size, reach, r) {
   queue = job.catch(() => {}); return job;
 }
 const shotFor = (r, size) => snap(r.frame, r.foot, size, 1.75, r);
-function buildAnkles() {
-  const { A } = S, figures = [];
-  for (const f of ['L', 'R']) {
-    // Show the loaded frame where this foot is least hidden by the other.
-    const far = i => Math.hypot(A.legs.L[i].heel.x - A.legs.R[i].heel.x, A.legs.L[i].heel.y - A.legs.R[i].heel.y);
-    const frames = A.segs.filter(s => s.foot === f && (s.phase === 'load' || s.phase === 'push')).flatMap(s => { const a = []; for (let i = s.from; i <= s.from + (s.to - s.from) * (s.phase === 'push' ? 0.5 : 1); i++) if (A.feet[i][f] && !A.legs[f][i].guessed) a.push(i); return a; });
-    if (!frames.length) continue;
-    const at = frames.reduce((a, b) => far(b) > far(a) ? b : a), side = SIDE[f].toLowerCase(), c = el('canvas', { width: 460, height: 460, aria: { role: 'img', label: `Close-up of the ${side} foot while it carries weight` } });
-    c.fill = () => snap(at, f, 460, 1.15).then(p => c.getContext('2d').drawImage(p, 0, 0)).catch(() => {});
-    const group = el('fieldset', { aria: { label: `Is the ${side} inside ankle bone high or dropped in?` } });
-    for (const [val, name] of [['goata', 'High'], ['woata', 'Dropped in'], ['unknown', "Can't tell"]]) {
-      const b = el('button', { type: 'button', textContent: name, aria: { pressed: false } });
-      b.onclick = () => { S.marks[f] = val; for (const x of group.children) x.setAttribute('aria-pressed', x === b); fillAnkle(); drawOverall(); staleMovie(); const v = result(); $('status').textContent = `The overall score is now ${Number.isFinite(v.score) ? out(v.score) : 'not available'}, ${LABEL[v.id]}.`; };
-      group.append(b);
-    }
-    figures.push(el('figure', {}, el('figcaption', { textContent: `${SIDE[f]} foot` }), c, group));
-  }
-  rows.ankle.e.hidden = !figures.length; rows.ankle.loaded = false;
-  rows.ankle.more.replaceChildren(el('p', { textContent: "GOATA wants the inside ankle bone to stay high while the foot carries your weight. Tracking can't see that bone, so look and decide." }), el('p', {}, el('b', { textContent: 'High: ' }), 'the leg and heel make one straight line. ', el('b', { textContent: 'Dropped in: ' }), 'the bone sinks down and inward.'), el('div', { className: 'ankles' }, ...figures));
-  fillAnkle();
-}
-function fillAnkle() {
-  const said = ['L', 'R'].filter(f => MARKED[S.marks[f]]), score = said.length ? said.reduce((a, f) => a + MARKED[S.marks[f]], 0) / said.length : NaN;
-  setRow('ankle', score, said.map(f => ({ at: place(MARKED[S.marks[f]]), name: f })), said.length ? said.map(f => `${SIDE[f]} ${S.marks[f] === 'goata' ? 'high' : 'dropped in'}`).join(', ').replace(', R', ', r') : 'Look and mark it');
-}
-
 // --- Breakdown video -----------------------------------------------------------------
 let making = null, made = null;
 const MOVIE = 'Your walk in slow motion. It stops at the moments that decided your score, with an arrow and a short explanation at each one.';
@@ -197,7 +177,7 @@ function drawMethod() {
   $('methodBody').append(
     ...METHOD.intro.map(t => el('p', { textContent: t })), el('ul', {}, ...METHOD.rules.map(t => el('li', { textContent: t }))),
     el('table', {}, el('thead', {}, el('tr', {}, ...heads.map(x => el('th', { scope: 'col', textContent: x })))),
-      el('tbody', {}, ...[...TRAITS, METHOD.ankleRow].map(t => el('tr', {}, el('td', { textContent: t.name }), ...['goata', 'woata', 'weight', 'from'].map((k, n) => el('td', { data: { is: heads[n + 1] }, textContent: k === 'weight' ? times[t.weight] : t[k] })))))),
+      el('tbody', {}, ...TRAITS.map(t => el('tr', {}, el('td', { textContent: t.name }), ...['goata', 'woata', 'weight', 'from'].map((k, n) => el('td', { data: { is: heads[n + 1] }, textContent: k === 'weight' ? times[t.weight] : t[k] })))))),
     el('h3', { textContent: 'Why each part matters' }), el('ul', {}, ...TRAITS.map(t => el('li', {}, el('b', { textContent: `${t.name}. ` }), t.why))),
     el('h3', { textContent: 'Sources' }), el('ul', {}, ...METHOD.sources.map(([text, href, about]) => el('li', {}, el('a', { href, textContent: text, target: '_blank', rel: 'noopener' }), ` ${about}`))));
 }

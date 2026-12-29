@@ -10,8 +10,8 @@ import { TEXT, mix, ease, glide, part, stroke, box } from './callout.js';
 // Measured on the man himself at each freeze, and put through the same scoring as a real clip.
 const VALUES = READINGS;
 // Which foot, and how many walking cycles in, each freeze happens.
-const STOPS = [{ trait: 'foot', foot: 'R', at: 0.84 }, { trait: 'flick', foot: 'R', at: 1.18 }, { trait: 'knee', foot: 'L', at: 2.22 }, { trait: 'hip', foot: 'R', at: 2.74 }];
-const HOLD = 2.6, ZOOM = { foot: 3.3, flick: 3.1, knee: 1.6, hip: 1.8 };
+const STOPS = [{ trait: 'foot', foot: 'R', at: 0.84 }, { trait: 'flick', foot: 'R', at: 1.18 }, { trait: 'knee', foot: 'L', at: 2.22 }, { trait: 'trunk', foot: 'R', at: 2.78 }];
+const HOLD = 2.6, ZOOM = { foot: 3.3, flick: 3.1, knee: 1.6, trunk: 1.25 };
 
 const LINE = []; let total = 0;
 { let from = 0; for (const s of STOPS) { const take = 0.55 + (s.at - from) * 0.95; LINE.push({ walk: [from, s.at], take }, { stop: s, take: HOLD }); from = s.at; } LINE.push({ walk: [from, from + 2.4], take: 3.6, end: true }); }
@@ -20,7 +20,7 @@ const holdOf = i => LINE.find(l => l.stop === STOPS[i]).from;
 
 const READ = Object.fromEntries(Object.entries(VALUES).map(([walk, v]) => {
   const rows = STOPS.map(s => ({ ...s, v: v[s.trait], score: scoreOf(s.trait, v[s.trait]) }));
-  return [walk, { rows, total: verdict(Object.fromEntries(rows.flatMap(r => (TRAIT[r.trait].both ? ['B'] : ['L', 'R']).map(f => [r.trait + f, { trait: r.trait, score: r.score }])))) }];
+  return [walk, { rows, total: verdict(Object.fromEntries(rows.flatMap(r => (TRAIT[r.trait].both ? ['B'] : ['L', 'R']).map(f => [r.trait + f, { trait: r.trait, foot: f, score: r.score, reason: '' }])))) }];
 }));
 
 const canvas = $('demoView'), g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -65,7 +65,7 @@ function draw() {
 
   const dpr = canvas.width / W, wide = camera(H * 1.62, W * 0.5, H * 0.56), P = man.pose(walk, cycles), at = (cam, name, foot = stop.foot) => cam(P.pts[name + foot]);
   // Which two points each part is measured between. The camera moves in on the middle of them.
-  const ends = cam => ({ foot: () => [at(cam, 'heel'), at(cam, 'toe')], flick: () => [at(cam, 'heelSole'), at(cam, 'toeSole')], knee: () => [at(cam, 'knee'), at(cam, 'knee')], hip: () => [at(cam, 'hip', 'L'), at(cam, 'hip', 'R')] })[stop.trait]();
+  const ends = cam => ({ foot: () => [at(cam, 'heel'), at(cam, 'toe')], flick: () => [at(cam, 'heelSole'), at(cam, 'toeSole')], knee: () => [at(cam, 'knee'), at(cam, 'knee')], trunk: () => { const a = at(cam, 'hip', 'L'), b = at(cam, 'hip', 'R'); return [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, cam(P.pts.chest)]; } })[stop.trait]();
   const z = stop ? ease(h / 0.6) * (1 - glide((h - HOLD + 0.4) / 0.4)) : 0; let cam = wide;
   if (stop) { const [a, b] = ends(wide), aim = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; cam = wide.zoomed(aim, { x: mix(aim.x, W * 0.5, z), y: mix(aim.y, H * 0.56, z) }, mix(1, ZOOM[stop.trait], z)); }
 
@@ -75,8 +75,9 @@ function draw() {
   if (!stop) return;
 
   const r = READ[walk].rows[STOPS.indexOf(stop)], color = tint(r.score), lt = glide(part(h, 0.3, 0.75)); g.save(); g.globalAlpha = 1 - part(h, HOLD - 0.35, HOLD - 0.1);
-  const pts = { foot: ends(cam), flick: ends(cam), knee: ['hip', 'knee', 'ankle'].map(n => at(cam, n)), hip: (([a, b]) => { const dx = (b.x - a.x) * 0.55, dy = (b.y - a.y) * 0.55; return [{ x: a.x - dx, y: a.y - dy }, { x: b.x + dx, y: b.y + dy }]; })(['L', 'R'].map(f => at(cam, 'hip', f))) }[stop.trait];
+  const pts = { foot: ends(cam), flick: ends(cam), knee: ['hip', 'knee', 'ankle'].map(n => at(cam, n)), trunk: ends(cam) }[stop.trait];
   if (stop.trait === 'foot') stroke(g, [at(cam, 'heel'), cam(P.pts['heel' + stop.foot].map((v, i) => v + (i === 2 ? 0.62 : 0)))], '#fff', 2.5, lt, [2.6, 3]); if (stop.trait === 'knee') stroke(g, [at(cam, 'hip'), at(cam, 'ankle')], '#fff', 2, lt, [2.6, 3]);
+  if (stop.trait === 'trunk') { const a = P.pts['ankle' + stop.foot]; stroke(g, [cam([a[0], 0.05, a[2]]), cam([a[0], 1.5, a[2]])], '#fff', 2, lt, [2.6, 3]); }
   g.shadowColor = color; g.shadowBlur = 18; stroke(g, pts, color, 6, lt); g.shadowBlur = 0;
   // One line of explanation, always in the same place.
   const words = explain(stop.trait, r.v, r.grade ?? (r.score >= 6.5 ? 'goata' : 'woata')); g.globalAlpha *= part(h, 0.55, 0.9); g.font = `500 16px ${TEXT}`; g.textBaseline = 'middle';

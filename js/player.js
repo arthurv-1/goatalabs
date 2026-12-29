@@ -84,7 +84,9 @@ function zoomButton() { $('zoom').hidden = !S.trait; $('zoom').textContent = S.w
 // Where the picked part was measured, as dots over the scrubber.
 export function drawDots() {
   const n = S.trait && TRAIT[S.trait] ? perStep(S.A, TRAIT[S.trait]) : [];
-  $('dots').replaceChildren(...n.map(r => { const i = el('i'); i.style.cssText = `left:${r.frame / last() * 100}%;--c:${tint(r.score)}`; return i; }));
+  // Darker stretches of the track are the parts that were left out.
+  const cuts = [], all = S.A.used.runs; let from = 0; for (const r of [...all, { from: last() }]) { if (r.from > from) cuts.push([from, r.from]); from = r.to + 1; }
+  $('dots').replaceChildren(...cuts.map(([a, b]) => { const i = el('i', { className: 'cut' }); i.style.cssText = `left:${a / last() * 100}%;width:${(b - a) / last() * 100}%`; return i; }), ...n.map(r => { const i = el('i'); i.style.cssText = `left:${r.frame / last() * 100}%;--c:${tint(r.score)}`; return i; }));
 }
 
 // --- Moving through the clip ---------------------------------------------------

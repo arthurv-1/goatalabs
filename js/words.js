@@ -24,20 +24,17 @@ export const ICONS = {
 };
 
 // The label at the top of a result. It is this site's own, and the page always says so next to it.
-export const LABEL = { goata: 'Certified GOATA', woata: 'Certified WOATA', mixed: 'Mixed: not certified', unknown: 'Not enough to certify' };
+export const LABEL = { goata: 'Certified GOATA', woata: 'Certified WOATA', mixed: 'Mixed: not certified', unknown: 'Not enough to judge' };
 
 // How far a knee or chest moved is a share of leg length, which means nothing to a reader, so it is said in words.
 const knee = v => v >= -0.5 && v < 0.5 ? 'in line' : v < 0 ? (v < -2 ? 'caves in' : 'slightly in') : v < 1 ? 'barely out' : v <= 6 ? 'slightly out' : 'far out';
-const gap = v => v < 0.05 ? 'crossing over' : v < 0.15 ? 'almost on one line' : v <= 0.55 ? 'about a fist apart' : v <= 0.7 ? 'a little wide' : 'wide apart';
 export const say = (trait, v) => {
   const d = Math.round(Math.abs(v));
   switch (trait) {
     case 'foot': return d < 3 ? 'Points straight' : `Toes ${v > 0 ? 'out' : 'in'} ${d}°`;
     case 'flick': return d < 4 ? 'Heel goes straight up' : v > 0 ? `Heel whips in, sole tilted ${d}°` : `Heel drifts out, sole tilted ${d}°`;
     case 'knee': return `Knee ${{ 'in line': 'in line with the leg', 'caves in': 'caves in', 'slightly in': 'caves in slightly', 'barely out': 'barely bows out', 'slightly out': 'bows out slightly', 'far out': 'bows far out' }[knee(v)]}`;
-    case 'hip': return d < 1 ? 'Hips level' : d <= 5 ? `Hips close to level, within ${d}°` : v > 0 ? `Lifted side drops ${d}°` : `Lifted side rides up ${d}°`;
     case 'trunk': return d < 1 ? 'Chest stays in the middle' : v < 0 ? 'Chest moves away from the foot' : v < 4 ? 'Chest barely moves over the foot' : 'Chest moves over the foot';
-    case 'track': return `Feet ${gap(v)}`;
   }
 };
 // The one-line comparison under each reading in the demo and the breakdown video.
@@ -45,9 +42,7 @@ export const AIM = {
   foot: ['Right where GOATA wants it.', 'GOATA points it straight ahead.'],
   flick: ['That is the "heel away" GOATA wants.', 'GOATA moves the heel out.'],
   knee: ['A slight outward bow, like GOATA.', 'GOATA bows it slightly outward.'],
-  hip: ['Steady, like GOATA.', 'GOATA keeps them level.'],
   trunk: ['Loaded over one leg, like GOATA.', 'GOATA moves it over the foot.'],
-  track: ['About the gap GOATA teaches.', 'GOATA keeps about a fist between.'],
 };
 export const explain = (trait, v, grade) => `${say(trait, v)}. ${AIM[trait][grade === 'goata' ? 0 : 1]}`;
 // Short form, for the rows and the tag beside the line on the video.
@@ -57,9 +52,7 @@ export const brief = (trait, v) => {
     case 'foot': return d < 3 ? 'straight' : `${d}° ${v > 0 ? 'out' : 'in'}`;
     case 'flick': return d < 4 ? 'straight up' : `${d}° ${v > 0 ? 'in' : 'out'}`;
     case 'knee': return knee(v);
-    case 'hip': return d < 1 ? 'level' : `${d}° ${v > 0 ? 'drop' : 'lift'}`;
     case 'trunk': return d < 1 ? 'in the middle' : v < 0 ? 'away from the foot' : v < 4 ? 'barely over the foot' : 'over the foot';
-    case 'track': return gap(v);
   }
 };
 
@@ -74,6 +67,7 @@ export const ERRORS = {
   stalled: 'The video stopped responding partway through. Keep this tab open and the screen on, then try again.',
   short: 'That clip is too short. Use one with at least 6 steps.',
   nobody: 'No walking person could be followed through that clip. Try one with a single person in frame, lit from the front or side.',
+  turning: "The person never walks away from the camera for long enough. Film at least 6 steps in a row from directly behind, without a turn.",
   side: 'This looks like it was filmed from the side. Film from directly behind so both feet can be measured.',
   front: 'This looks like it was filmed from the front. Film from directly behind instead.',
   steps: 'Fewer than 3 clear steps were found. Use a clip where the person walks away from the camera for at least 6 steps.',

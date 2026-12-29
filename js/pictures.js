@@ -6,7 +6,7 @@ import { getMan, camera, drawFloor } from './man.js';
 import { mix, glide, stroke } from './callout.js';
 
 // Measured on each man at the moment shown.
-export const READINGS = { woata: { foot: 26, flick: 38, knee: -3.3, hip: 9, trunk: -1.9, track: -0.01 }, goata: { foot: 2, flick: -10, knee: 2, hip: 2, trunk: 4.4, track: 0.41 } };
+export const READINGS = { woata: { foot: 26, flick: 38, knee: -3.3, trunk: -1.9 }, goata: { foot: 2, flick: -10, knee: 2, trunk: 4.4 } };
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), mid = (a, b) => a.map((v, i) => (v + b[i]) / 2);
 
 // For each part: the moment in the walk, how many metres tall the picture is, where it looks, and which line it draws.
@@ -15,10 +15,7 @@ const SHOTS = {
   foot: { at: 0.84, tall: 0.54, eye: { y: 1.7, back: 2.3, down: 0.6 }, look: p => mid(p.heelR, on(p.toeR, 0.12)), line: p => [p.heelR, p.toeR], dash: p => [p.heelR, on(p.heelR, 0.5)] },
   flick: { at: 1.18, tall: 0.78, eye: { y: 0.9, back: 3, down: 0.12 }, look: p => mid(p.ankleR, p.heelSoleR).map((v, i) => v + (i === 1 ? 0.06 : 0)), line: p => [p.heelSoleR, p.toeSoleR] },
   knee: { at: 0.22, tall: 1.2, eye: { y: 1, back: 3.6, down: 0.1 }, look: p => mid(p.hipL, p.ankleL), line: p => [p.hipL, p.kneeL, p.ankleL], dash: p => [p.hipL, p.ankleL] },
-  hip: { at: 0.24, tall: 1.2, eye: { y: 1.2, back: 3.6, down: 0.05 }, look: p => mid(p.hipL, p.hipR), line: p => { const d = p.hipR.map((v, i) => (v - p.hipL[i]) * 0.32); return [p.hipL.map((v, i) => v - d[i]), p.hipR.map((v, i) => v + d[i])]; } },
   trunk: { at: 0.28, tall: 1.95, eye: { y: 1.3, back: 4.4, down: 0.08 }, look: p => [0, 0.92, 0], line: p => [mid(p.hipL, p.hipR), p.chest], dash: p => [down(p.ankleL, 0.05), down(p.ankleL, 1.5)] },
-  // Two rails on the floor, one under each heel.
-  track: { at: 1.02, tall: 1.02, eye: { y: 1.8, back: 2.7, down: 0.5 }, look: p => [0, 0.1, 0.12], rails: p => [p.heelL, p.heelR].map(h => [[h[0], 0, -0.62], [h[0], 0, 0.72]]) },
 };
 
 const parts = TRAITS.map(t => {
@@ -35,7 +32,7 @@ function paint(man, { t, canvas, shot }, moved = 1) {
     const w = W / 2, held = man.pose(walk, shot.at).pts, target = shot.look(held), one = camera(1, 0, 0, shot.eye)(target), f = H / shot.tall * one.deep, cam = camera(f, w / 2 - one.x * f, H * 0.5 - one.y * f, shot.eye), p = man.pose(walk, shot.at + moved);
     g.save(); g.beginPath(); g.rect(i * w, 0, w, H); g.clip(); g.translate(i * w, 0); drawFloor(g, cam, (shot.at + moved) * man.info.step, 0.8, { gap: man.info.step / 4 });
     const shine = glide((moved - 0.86) / 0.14), him = man.draw(p, cam, w, H, dpr, 1 - 0.38 * shine); if (him) g.drawImage(him, 0, 0, w, H);
-    if (shine > 0) { const color = tint(scoreOf(t.id, READINGS[walk][t.id])), big = Math.max(3.5, H / 85); if (shot.dash) stroke(g, shot.dash(p.pts).map(cam), '#fff', 2, shine, [2.6, 3]); g.shadowColor = color; g.shadowBlur = 16; for (const l of shot.rails?.(p.pts) ?? [shot.line(p.pts)]) stroke(g, l.map(cam), color, big, shine); }
+    if (shine > 0) { const color = tint(scoreOf(t.id, READINGS[walk][t.id])), big = Math.max(3.5, H / 85); if (shot.dash) stroke(g, shot.dash(p.pts).map(cam), '#fff', 2, shine, [2.6, 3]); g.shadowColor = color; g.shadowBlur = 16; stroke(g, shot.line(p.pts).map(cam), color, big, shine); }
     // Each half fades out at its sides, so the two men never touch.
     g.globalCompositeOperation = 'destination-out'; g.shadowBlur = 0; for (const [a, b] of [[0, w * 0.14], [w, w * 0.86]]) { const f = g.createLinearGradient(a, 0, b, 0); f.addColorStop(0, '#000'); f.addColorStop(1, 'transparent'); g.fillStyle = f; g.fillRect(Math.min(a, b), 0, w * 0.14, H); }
     g.restore();

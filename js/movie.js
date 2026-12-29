@@ -109,9 +109,9 @@ function outro(g, A, v, t) {
   if (Number.isFinite(v.score)) { const now = mix(1, v.score, ease(t / 1.1)), n = text(out(now), 72, 530, 290, 800, tint(now)); text('out of 10', 72 + n + 26, 530, 54, 500, '#a3a3ab'); }
   const s = ease(part(t, 0.7, 1.1)); g.save(); g.globalAlpha = clamp(s * 1.5); text(LABEL[v.id], 80, 660 + (1 - s) * 40, 92, 800, '#fff'); g.restore();
   TRAITS.forEach((q, i) => {
-    const score = traitScore(A.sides, q), y = 780 + i * 160, own = (q.both ? ['B'] : ['L', 'R']).map(f => A.sides[q.id + f]).filter(x => !x.reason); text(q.name, 80, y, 42, 700, '#fff');
-    text(Number.isFinite(score) ? out(score) : "Can't tell", W - 80, y, Number.isFinite(score) ? 48 : 36, Number.isFinite(score) ? 800 : 500, Number.isFinite(score) ? tint(score) : '#a3a3ab', true);
-    drawBar(g, 80, y + 64, W - 160, 15, own.map(x => ({ at: place(x.score), name: q.both ? '' : x.foot })), { t: ease(part(t, 0.3 + i * 0.12, 1.3 + i * 0.12)), font: FONT });
+    const score = traitScore(A.sides, q), y = 812 + i * 232, own = (q.both ? ['B'] : ['L', 'R']).map(f => A.sides[q.id + f]).filter(x => !x.reason); text(q.name, 80, y, 48, 700, '#fff');
+    text(Number.isFinite(score) ? out(score) : "Can't tell", W - 80, y, Number.isFinite(score) ? 60 : 40, Number.isFinite(score) ? 800 : 500, Number.isFinite(score) ? tint(score) : '#a3a3ab', true);
+    drawBar(g, 80, y + 80, W - 160, 18, own.map(x => ({ at: place(x.score), name: q.both ? '' : x.foot })), { t: ease(part(t, 0.3 + i * 0.12, 1.3 + i * 0.12)), font: FONT });
   });
   g.font = `500 30px ${FONT}`; wrap(g, "goataLABS's own score, made for fun. Not an official GOATA certification, not connected to GOATA and not medical advice.", W - 160).forEach((l, i) => text(l, 80, 1766 + i * 42, 30, 500, '#a3a3ab'));
 }

@@ -10,15 +10,12 @@ import { median, dist } from './legs.js';
 // always agree. `slack` is the usual measuring error, used to flag borderline results.
 // `soft` marks an edge GOATA has nothing to say about: it can cost points but never makes a WOATA.
 export const LIMITS = {
-  foot: { low: [-10, -20], high: [10, 20], rounds: 1, slack: 3 },         // degrees, + is toes out
+  foot: { low: [-5, -10], high: [5, 10], rounds: 1, slack: 3 },           // degrees, + is toes out
   flick: { high: [5, 20], rounds: 1, slack: 4 },                          // degrees the sole tilts, + is heel inside the toes
   knee: { low: [1, -2], high: [6, 9], soft: 'high', rounds: 0.1, slack: 0.5 }, // % of leg length off the hip-ankle line, + is outward
-  hip: { low: [-5, -8], high: [5, 8], soft: 'low', rounds: 1, slack: 1 }, // degrees the hips tip, + is the lifted side dropping
   trunk: { low: [4, 0], rounds: 1, slack: 1 },                            // % of leg length the chest moves over the standing foot
-  track: { low: [0.15, 0.05], high: [0.55, 0.7], rounds: 0.01, slack: 0.03 }, // gap between the heels, in shin lengths
 };
 export const BANDS = { goata: 6.5, woata: 4.5 }; // 6.5 and up is GOATA, below 4.5 is WOATA, 5.5 is the exact middle
-export const MARKED = { goata: 8, woata: 3 };    // what an inside ankle bone counts as once it is marked by eye
 
 const round = (v, step) => Math.round(v / step) * step;
 const tenth = v => Math.round(v * 10 + 1e-6) / 10;
@@ -35,12 +32,12 @@ const grade = (trait, v) => band(scoreOf(trait, v));
 const deg = r => r * 180 / Math.PI;
 const spread = a => { const m = median(a); return median(a.map(x => Math.abs(x - m))); };
 
-export const TERMS = 'GOATA is short for Greatest Of All Time Actions, a coaching idea taken from how very durable people move: feet straight, inside ankle bones high, heels moving away as they lift. WOATA, Worst Of All Time Actions, is the reverse.';
+export const TERMS = 'GOATA is short for Greatest Of All Time Actions, a coaching idea taken from how very durable people move: feet straight, heels moving away as they lift, chest over the standing foot. WOATA, Worst Of All Time Actions, is the reverse.';
 
 const ROUGH = 'This is a rough reading, because clothing hides these joints, so it counts for less.';
 export const TRAITS = [
-  { id: 'foot', weight: 4, name: 'Foot direction', phases: ['land', 'load', 'push'],
-    goata: 'Up to 10° either way', woata: 'More than 20° out or in', from: 'Slides 5, 8 and 11: second toe straight, foot stays straight under load',
+  { id: 'foot', weight: 4, name: 'Foot direction', phases: ['load'],
+    goata: 'Up to 5° either way', woata: 'More than 10° out or in', from: 'Slides 5, 8 and 11: second toe straight, foot stays straight under load. The cutoffs put an ordinary adult, a few degrees out, in the middle',
     why: 'GOATA treats the foot as a platform. It points where you are going and stays that way from landing to push-off.', cue: 'Line up your second toe with where you are going before the foot lands. If that feels forced, only go as straight as is comfortable.' },
   { id: 'flick', weight: 4, name: 'Heel flick', phases: ['flick'],
     goata: 'Heel moves outward or straight up, up to 5° inward', woata: 'Heel tips inward by more than 20°', from: 'Slide 12: "heel away" is the sign of a good push-off. Slide 20 shows it in a walk filmed from behind. Heel in as WOATA comes from GOATA\'s own posts',
@@ -48,15 +45,9 @@ export const TRAITS = [
   { id: 'knee', weight: 2, rough: ROUGH, name: 'Leg bow', phases: ['load'],
     goata: '1% to 6% of leg length outward', woata: 'More than 2% inward', from: 'Slide 11: kneecap points out as the leg loads. Slide 4 shows a knee dropping in',
     why: 'While the leg takes your weight, GOATA looks for a slight outward bow at the knee, not a cave inward. A knee that turns in later, at push-off, is normal and is not marked down.', cue: 'As you load a leg, let the kneecap point slightly outward while the foot stays straight.' },
-  { id: 'hip', weight: 1, rough: ROUGH, both: true, name: 'Hip level', phases: ['load'],
-    goata: 'Tips by up to 5°', woata: 'Lifted side drops by more than 8°', from: 'Slide 5 shows level hips, but only standing. The cutoffs allow for the 4° to 5° that healthy walkers average',
-    why: 'The standing leg should hold the hips close to level while the other foot is in the air.', cue: 'Practise slow single-leg stands and keep both hip bones level.' },
   { id: 'trunk', weight: 1, rough: ROUGH, both: true, name: 'Chest over foot', phases: ['load'],
     goata: 'Moves at least 4% of leg length over the standing foot', woata: 'Moves away from the standing foot', from: 'Slides 3 and 15: the head stays steady over the loaded leg. The chest stands in for the head here',
     why: 'GOATA loads one side at a time, with the head over the leg that is carrying you.', cue: 'Let your head and chest move over each foot as you land on it.' },
-  { id: 'track', weight: 1, rough: 'The slides only say this about standing, so it counts for less.', both: true, name: 'Foot spacing', phases: ['land'],
-    goata: '0.15 to 0.55 shin lengths apart', woata: 'Under 0.05 (crossing over) or above 0.70 (wide)', from: 'Slide 5: no more than a fist apart, said about standing',
-    why: 'The feet should stay about a fist apart: close, but not crossing over.', cue: 'Picture two narrow rails about a fist apart and land one foot on each.' },
 ];
 
 const PDF = 'https://www.gomotionapp.com/canbyst/UserFiles/Image/QuickUpload/belleville-beast-dryland-foundations_086696.pdf';
@@ -65,14 +56,14 @@ export const METHOD = {
     'What counts as good follows The GOATA Methodology, a set of slides hosted by the Belleville Beast swim team. They name no author. The slides give directions, such as "feet straight", but no numbers for walking, and they never use the word WOATA. Every cutoff below is our own starting guess.',
     'This is not a medical test. A WOATA result does not mean an injury is coming, and plenty of healthy people turn their feet out: in one study of 60 healthy adults, feet ranged from about 10° in to 14° out.',
   ],
-  ankle: 'GOATA wants the inside ankle bone to stay up while the foot carries your weight, and calls it WOATA when it sinks down and inward. Tracking can\'t see that bone, so look at each foot and mark it. Even GOATA coaches can disagree on this one, so it counts for less. High counts as 8 out of 10 and dropped in as 3.',
-  ankleRow: { weight: 2, name: 'Inside ankle bone', goata: 'You mark it High', woata: 'You mark it Dropped in', from: 'Slides 3, 7 and 11: it stays high and climbs as the leg loads. Slides 4 and 23 show it low' },
   rules: [
     'Every trait is scored from 1 to 10. 5.5 is the exact middle. 6.5 and up counts as GOATA, below 4.5 counts as WOATA, and anything between is in between.',
     'The scale flattens towards both ends. An 8 is already extremely good, and nobody gets a true 10 or a true 1.',
     'Every bar runs from 1 on the left to 10 on the right. The soft red ends are the rare extremes, so far right is rare and very good. The colour of the number says how good it is, from red to green.',
-    'The overall score is the average of every trait, and it alone decides the label. Foot direction and heel flick count four times and leg bow twice, because the slides back them best and the camera sees them best. Everything else counts once. When only one foot could be read, that trait counts half as much.',
-    'A label needs at least 3 readings, and one of them has to be foot direction or heel flick.',
+    'The overall score is the average of every trait, and it alone decides the label. Foot direction and heel flick count four times and leg bow twice, because the slides back them best and the camera sees them best. Chest over foot counts once. When only one foot could be read, that trait counts half as much.',
+    'A label needs a clear look at both feet, on at least 2 steps each. If one foot is hidden or cut off, there is no label, however good the rest looks.',
+    'Only the parts where the person walks away from the camera are scored. Turning, side views and walking towards the camera are left out, and the result says how much was used.',
+    'Foot direction is measured on the whole shoe over every frame it is flat on the ground, and corrected for the camera looking down. Seen from above, feet look more turned out than they are.',
     '"Borderline" means the result is close enough to a cutoff that normal step-to-step change could tip it.',
     '"Can\'t tell" means the body part was hidden or cut off, there was only one clear step, the steps varied so much that they covered both GOATA and WOATA, or, for foot direction, it wasn\'t clear which way the person was walking.',
     'A foot that points outward also makes the sole look tilted as it lifts, so foot direction and heel flick often go together.',
@@ -83,7 +74,6 @@ export const METHOD = {
     ['Movement Recode: What is GOATA?', 'https://movementrecode.com/what-is-goata/', 'A coach\'s page that spells out WOATA.'],
     ['GOATA Movement on X', 'https://x.com/goata_movement/status/1971305508926800167', 'The official account\'s list of WOATA faults, including heels inside.'],
     ['Cibulka 2016', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4886808', 'Foot direction in 60 healthy adults.'],
-    ['Pelvic drop study', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8130717', 'How far hips tip in 20 healthy walkers.'],
   ],
 };
 
@@ -105,10 +95,8 @@ export function findHeading(landings, legs, squash, stepLength) {
   for (let k = 1; k < vs.length; k++) {
     const a = vs[k - 1], b = vs[k];
     if (a.foot === b.foot) continue;
-    const h = { x: a.x + b.x, y: a.y + b.y }, len = Math.hypot(h.x, h.y);
-    // How far the feet sit apart, measured square to the direction of travel.
-    const side = v => (v.x * h.y - v.y * h.x) / len * (v.foot === 'R' ? 1 : -1) * legs.order;
-    pairs.push({ i: Math.round((a.i + b.i) / 2), deg: deg(Math.atan2(h.x, h.y)), gap: (side(a) + side(b)) / 2, step: b.i });
+    const h = { x: a.x + b.x, y: a.y + b.y };
+    pairs.push({ i: Math.round((a.i + b.i) / 2), deg: deg(Math.atan2(h.x, h.y)) });
   }
   // The path can curve, so blend between the nearest measurements.
   const at = i => {
@@ -123,15 +111,11 @@ export function findHeading(landings, legs, squash, stepLength) {
   return { pairs, at, trust, known, deg: pairs.length ? median(pairs.map(p => p.deg)) : 0 };
 }
 
-export function measure({ frames, H }, legs, feet, segs, heading) {
+export function measure({ frames, H }, legs, feet, segs) {
   const out = side => (side === 'R' ? 1 : -1) * legs.order;
   const S = legs.shank;
   const pt = (i, k) => frames[i].pts?.[k];
   const legLen = median(legs.L.map(l => dist(l.hip, l.knee) + dist(l.knee, l.ankle)));
-
-  // Outline sizes when nothing is in the way, to spot frames where a leg hides the shoe.
-  const area = Object.fromEntries(['L', 'R'].map(f => [f, median(segs.filter(s => s.foot === f && s.phase === 'push')
-    .flatMap(s => span(s).map(i => feet[i]?.[f]?.area)).filter(Boolean))]));
 
   // The other shoe can cover this one when it is close by and nearer the camera.
   const hiddenBy = (i, f) => { const a = legs[f][i].heel, b = legs[f === 'L' ? 'R' : 'L'][i].heel; return dist(a, b) < 0.55 * S && b.y > a.y - 0.05 * S; };
@@ -139,31 +123,21 @@ export function measure({ frames, H }, legs, feet, segs, heading) {
   const readings = [];
   const add = (seg, trait, v, frame, extra = {}) => readings.push({ foot: seg.foot, step: seg.step, num: seg.num, phase: seg.phase, trait, v, frame, ...extra });
 
-  // Hip tilt is judged against the average tilt so a tilted camera cancels out.
-  const tilt = i => { const a = legs.L[i].hip, b = legs.R[i].hip; return deg(Math.atan2((b.y - a.y) * legs.order, Math.abs(b.x - a.x))); };
-  const loads = segs.filter(s => s.phase === 'load');
-  const sideMean = (f, fn) => median(loads.filter(s => s.foot === f).map(s => median(span(s).map(fn).filter(Number.isFinite))).filter(Number.isFinite));
-  const tiltMid = (sideMean('L', tilt) + sideMean('R', tilt)) / 2;
   const chest = i => {
     const a = pt(i, 11), b = pt(i, 12);
     if (!a || !b || Math.min(a.y, b.y) < H * 0.03 || Math.min(a.v, b.v) < 0.5) return NaN;
     return ((a.x + b.x) / 2 - (legs.L[i].hip.x + legs.R[i].hip.x) / 2) / legLen * 100;
   };
-  // Comparing sides needs shoulders in view on at least two steps of each foot.
-  const seen = f => loads.filter(s => s.foot === f && span(s).filter(i => Number.isFinite(chest(i))).length >= 2).length;
-  const chestMid = seen('L') >= 2 && seen('R') >= 2 ? (sideMean('L', chest) + sideMean('R', chest)) / 2 : NaN;
+  // The camera drifts and tilts during a walk, so each step's chest is compared with the steps right before and after it.
+  const loads = segs.filter(s => s.phase === 'load').map(s => { const c = span(s).map(chest).filter(Number.isFinite); return { s, c: c.length >= 2 ? median(c) : NaN }; });
+  const seen = f => loads.filter(l => l.s.foot === f && Number.isFinite(l.c)).length, enough = seen('L') >= 2 && seen('R') >= 2;
+  const sway = seg => {
+    const k = loads.findIndex(l => l.s === seg), near = [loads[k - 1], loads[k + 1]].filter(l => l && l.s.foot !== seg.foot && Number.isFinite(l.c));
+    return enough && near.length ? (loads[k].c - near.reduce((a, l) => a + l.c, 0) / near.length) / 2 * out(seg.foot) : NaN;
+  };
 
   for (const seg of segs) {
     const f = seg.foot, o = out(f), idx = span(seg);
-    if (['land', 'load', 'push'].includes(seg.phase)) {
-      const vals = idx.map(i => ({ i, foot: feet[i]?.[f] }))
-        .filter(q => heading.trust(q.i) && q.foot?.fit && q.foot.fit.score > 0.68 && q.foot.area < 1.6 * area[f]
-          && q.foot.area > (hiddenBy(q.i, f) ? 0.85 : 0.5) * area[f]
-          // Near push-off the heel is already up, so the flat-shoe model no longer applies.
-          && (seg.phase !== 'push' || q.i <= seg.from + 0.7 * (seg.to - seg.from)))
-        .map(q => ({ i: q.i, v: (q.foot.fit.deg - heading.at(q.i)) * o }));
-      if (vals.length >= 2) { const m = median(vals.map(v => v.v)); add(seg, 'foot', m, closest(vals, m), { spread: spread(vals.map(v => v.v)), n: vals.length }); const r = readings.at(-1), q = feet[r.frame][f].fit; r.line = { heel: q.heel, toe: q.toe }; }
-    }
     if (seg.phase === 'flick') {
       const hang = [];
       for (const i of idx) {
@@ -185,19 +159,18 @@ export function measure({ frames, H }, legs, feet, segs, heading) {
       });
       if (knee.length >= 2) { const m = median(knee.map(k => k.v)); add(seg, 'knee', m, closest(knee, m), { spread: spread(knee.map(k => k.v)), n: knee.length }); }
       const mid = Math.round((seg.from + seg.to) / 2);
-      // Positive means the free-leg hip is lower than the standing hip.
-      const h = median(idx.map(i => (tilt(i) - tiltMid) * (f === 'L' ? 1 : -1)).filter(Number.isFinite));
-      if (Number.isFinite(h)) add(seg, 'hip', h, mid, { n: idx.length });
-      const c = median(idx.map(i => (chest(i) - chestMid) * o).filter(Number.isFinite));
-      if (Number.isFinite(c)) add(seg, 'trunk', c, mid, { n: idx.length });
+      const c = sway(seg); if (Number.isFinite(c)) add(seg, 'trunk', c, mid, { n: idx.length });
     }
-  }
-  for (const p of heading.pairs) {
-    const seg = segs.filter(s => s.phase === 'land').reduce((a, b) => !a || Math.abs(b.from - p.step) < Math.abs(a.from - p.step) ? b : a, null);
-    if (seg) add(seg, 'track', p.gap, seg.from, { n: 1 });
   }
   readings.forEach(regrade);
   return readings;
+}
+
+// One reading for a whole step, from the shoe fit. It is shown on the frame that agrees with it best.
+export function footReading({ foot, step, num }, { v, n, spread, fits }) {
+  const best = fits.reduce((a, b) => b.score - Math.abs(b.own - v) / 100 > a.score - Math.abs(a.own - v) / 100 ? b : a);
+  const r = { foot, step, num, phase: 'load', trait: 'foot', v, frame: best.i, n, spread, line: { heel: best.fit.heel, toe: best.fit.toe } };
+  regrade(r); return r;
 }
 
 const span = s => Array.from({ length: s.to - s.from + 1 }, (_, k) => s.from + k);
@@ -214,7 +187,7 @@ export function summarise(readings, wayKnown = true) {
     if (!per.length) reason = t.id === 'foot' && !wayKnown ? 'way' : 'none';
     else if (per.length < 2) reason = 'thin';
     // If normal step-to-step change spans good and bad, there is no honest answer.
-    else if (Math.abs(rank[about(wobble)[0]] - rank[about(wobble)[1]]) > 1) reason = 'wobble';
+    else if (wobble > 2 * limit.slack && Math.abs(rank[about(wobble)[0]] - rank[about(wobble)[1]]) > 1) reason = 'wobble';
     if (reason) g = 'unknown';
     const near = !reason && about(Math.max(limit.slack, wobble / Math.sqrt(per.length))).some(x => x !== g);
     sides[t.id + f] = { trait: t.id, foot: f, v, wobble, min: Math.min(...per), max: Math.max(...per), near, grade: g, score: reason ? NaN : scoreOf(t.id, v), reason, steps: per.length, readings: own };
@@ -228,30 +201,27 @@ export function traitScore(sides, t) {
   return own.length ? tenth(own.reduce((a, s) => a + s.score, 0) / own.length) : NaN;
 }
 
-// The overall score decides the label. `marks` is what the visitor said about each inside ankle bone.
-export function verdict(sides, marks = {}) {
-  const weight = Object.fromEntries(TRAITS.map(t => [t.id, t.both ? t.weight : t.weight / 2]));
-  const all = [
-    ...Object.values(sides).filter(s => Number.isFinite(s.score)).map(s => ({ score: s.score, w: weight[s.trait] })),
-    ...Object.values(marks).filter(m => MARKED[m]).map(m => ({ score: MARKED[m], w: METHOD.ankleRow.weight / 2 })),
-  ];
-  // The two traits that carry the most weight can't both be missing.
-  const main = ['footL', 'footR', 'flickL', 'flickR'].some(k => Number.isFinite(sides[k]?.score));
-  if (all.length < 3 || !main) return { n: all.length, main, score: NaN, id: 'unknown' };
-  const score = tenth(all.reduce((a, x) => a + x.score * x.w, 0) / all.reduce((a, x) => a + x.w, 0));
-  return { n: all.length, main, score, id: band(score) };
+// The overall score decides the label. Without a clear look at both feet there is no label at all: the other
+// parts can't make up for the one GOATA cares about most.
+const READ = ['', 'wobble'];
+export function verdict(sides) {
+  const weight = Object.fromEntries(TRAITS.map(t => [t.id, t.both ? t.weight : t.weight / 2])), good = Object.values(sides).filter(s => Number.isFinite(s.score));
+  const feet = ['footL', 'footR'], missing = feet.filter(k => !READ.includes(sides[k].reason)).map(k => sides[k].foot), clear = feet.some(k => Number.isFinite(sides[k].score));
+  if (missing.length || !clear || good.length < 3) return { n: good.length, missing, clear, score: NaN, id: 'unknown' };
+  const score = tenth(good.reduce((a, s) => a + s.score * weight[s.trait], 0) / good.reduce((a, s) => a + weight[s.trait], 0));
+  return { n: good.length, missing, clear, score, id: band(score) };
 }
 
 // Used when someone moves a foot line to correct it.
-export function lineAngle(trait, foot, line, frame, { legs, heading, shoe }) {
+export function lineAngle(trait, foot, line, frame, { legs, heading, squash }) {
   const o = (foot === 'R' ? 1 : -1) * legs.order, dx = line.toe.x - line.heel.x, dy = line.toe.y - line.heel.y;
-  return trait === 'flick' ? deg(Math.atan2(dx * o, dy)) : (deg(Math.atan2(dx, -dy / shoe.squash)) - heading.at(frame)) * o;
+  return trait === 'flick' ? deg(Math.atan2(dx * o, dy)) : (deg(Math.atan2(dx, -dy / squash(frame))) - heading.at(frame)) * o;
 }
 // A real foot has a believable length and points somewhere near the way the person is walking.
 export function looksLikeFoot(r, line, A) {
   const S = A.legs.shank, dx = (line.toe.x - line.heel.x) / S, dy = (line.toe.y - line.heel.y) / S, v = lineAngle(r.trait, r.foot, line, r.frame, A);
   if (r.trait === 'flick') { const len = Math.hypot(dx, dy); return dy > 0 && len > 0.25 && len < 1.2 && Math.abs(v) <= 80; }
-  const len = Math.hypot(dx, dy / A.shoe.squash);
+  const len = Math.hypot(dx, dy / A.squash(r.frame));
   return len > 0.35 && len < 1.4 && Math.abs(v) <= 60;
 }
 export function regrade(r) { r.score = scoreOf(r.trait, r.v); r.grade = band(r.score); }

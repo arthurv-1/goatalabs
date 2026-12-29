@@ -20,7 +20,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `js/words.js`: shared wording, including the certified labels (`LABEL`) and every error message
 - `js/app.js`: choosing a video, the waiting screen, moving between screens
 - `js/player.js`: the video player, zooming to the picked part, and fixing a line
-- `js/report.js`: the overall score, the clickable row for each part, the ankle question and the scoring table
+- `js/report.js`: the overall score, the clickable row for each part and the scoring table
 - `js/guides.js`: which line to draw on the video for each part, used by the player, the video and the picture
 - `js/spectrum.js`: the only colours on the site. Bars run from 1 (left) to 10 (right), aquamarine in the middle and fading through soft red at both ends (`RARE`). Numbers and lines go from soft red to soft green (`RATING`)
 - `js/card.js`: the "Save a picture" image
@@ -36,15 +36,16 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `js/models.js`: downloads and stores the tracker
 - `js/pose.js`: reads the video and follows one person
 - `js/legs.js`: keeps left and right straight, removes glitches, smooths
-- `js/foot.js`: outlines each shoe and works out its angle
+- `js/facing.js`: works out which way the person faces, so only the parts where they walk away get scored
+- `js/foot.js`: outlines each shoe, learns its size and fits it to every step to get its angle
 - `js/gait.js`: finds landings and splits steps into parts
 
 ## How the 1 to 10 scale works
 
 - 6.5 and up is GOATA, below 4.5 is WOATA, and 5.5 is the exact middle.
 - The scale flattens towards both ends, so nothing reaches 10 or 1. Perfectly straight feet score 8.2.
-- The overall score is a weighted average: foot direction and heel flick count 4 times, leg bow and the inside ankle bone twice, everything else once.
-- There is no label without at least 3 readings, one of them foot direction or heel flick.
+- The overall score is a weighted average: foot direction and heel flick count 4 times, leg bow twice, chest over foot once.
+- There is no label without a clear look at both feet, on at least 2 steps each.
 
 ## Where the scoring comes from
 
@@ -54,12 +55,14 @@ What counts as good follows [The GOATA Methodology slides](https://www.gomotiona
 
 ## Known limits
 
-- Only views from behind. Front and side views are turned away.
+- Only views from behind. Clips from the front or side are turned away, and turns inside a clip are skipped. The result says how much was scored.
+- Foot direction was checked on the Blender man, whose angles are known. Straight feet read as 0° to 1°, feet about 12° out as 6° to 8°, and feet 25° out as 22° to 25° on a straight walk, 18° to 19° when he turns around in the middle, and 14° to 15° with a full spin. So turned-out feet come out a little too good, never too bad. When the feet cross behind each other there is no label.
+- Two browsers can outline a shoe slightly differently, so the same video can move by a few tenths of a point between them.
 - At most 480 frames are checked: about 16 seconds at 30 frames a second, longer for slowed-down clips.
-- Foot angles move about 5 to 10 degrees from step to step, so trust the middle value over any single step.
+- Foot angles move a few degrees from step to step, so trust the middle value over any single step.
 - A small or low-quality picture makes every reading rougher. If it isn't clear which way the person is walking, foot direction says "Can't tell".
 - The breakdown video needs an up-to-date Chrome, Edge or Safari. It has no sound and is always upright (1080 by 1920).
-- The inside ankle bone can't be tracked, so the viewer marks it by eye.
+- The inside ankle bone, hip level and foot spacing are left out, because one video from behind can't show them well enough.
 - Refreshing the page clears the result. Use "Save a picture" to keep it.
 
 ## Credits

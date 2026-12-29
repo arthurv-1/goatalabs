@@ -92,12 +92,12 @@ async function run(file) {
   try {
     const A = await analyze(url, waiting(), control.signal);
     A.thumbs = await openVideo(url); // a second copy, so step pictures never move the player
-    S.A = A; S.marks = {}; S.trait = S.pinned = S.edit = null; S.wide = false; S.frame = 0;
+    S.A = A; S.trait = S.pinned = S.edit = null; S.wide = false; S.frame = 0;
     report.draw();
     if (before) URL.revokeObjectURL(before.url);
     history.state?.walk ? 0 : history.pushState({ walk: 1 }, '');
     openResults(); player.open(); report.open();
-    announce(`Finished. ${LABEL[verdict(A.sides, S.marks).id]}.`);
+    announce(`Finished. ${LABEL[verdict(A.sides).id]}.`);
   } catch (err) {
     URL.revokeObjectURL(url);
     const code = err instanceof CantRead ? err.code : 'other';
