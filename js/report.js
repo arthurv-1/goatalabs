@@ -23,9 +23,9 @@ export function open() { const t = TRAITS.find(q => S.A.sides && worst(S.A, q));
 export function corrected(r) { S.A.sides = summarise(S.A.readings); drawOverall(); fillRow(TRAIT[r.trait]); drawNotes(); staleMovie(); shown(S.pinned); }
 
 // --- Overall ---------------------------------------------------------------------
-export const PLAIN = { goata: 'Mostly the GOATA pattern: feet straight, heels moving away.', woata: 'Mostly the reverse of GOATA, which wants feet straight and heels moving away.', mixed: 'Part GOATA, part the reverse.' };
+export const PLAIN = { goata: 'Mostly the GOATA pattern: feet straight, heels moving away.', woata: 'Mostly the reverse of GOATA, which wants feet straight and heels moving away.', nearGoata: 'More GOATA than WOATA, but not all the way.', nearWoata: 'More WOATA than GOATA, but not all the way.' };
 // From the side the feet are all there is to go by.
-const FEET = { goata: 'The feet point where the walk goes.', woata: "The feet don't point where the walk goes.", mixed: 'The feet point partly off the line of the walk.' };
+const FEET = { goata: 'The feet point where the walk goes.', woata: "The feet don't point where the walk goes.", nearGoata: 'The feet point close to where the walk goes.', nearWoata: 'The feet point partly off the line of the walk.' };
 const aside = id => S.A.heading.views.every(v => Math.abs(Math.cos(v.deg * Math.PI / 180)) < (SEEN[id] ?? 0));
 export const NOTE = "Our own score, made for fun. It isn't an official GOATA certification, isn't connected to GOATA and isn't medical advice.";
 
@@ -42,7 +42,7 @@ function drawOverall() {
   const kids = [head];
   if (known) {
     const n = el('b', { textContent: out(v.score) }), b = bar([{ at: place(v.score) }], null); n.style.setProperty('--c', tint(v.score));
-    const names = el('span', { className: 'names', aria: { hidden: true } }, ...[['woata', 'WOATA'], ['mixed', 'Mixed'], ['goata', 'GOATA']].map(([id, name]) => el('span', { textContent: name, className: id === v.id ? 'me' : '' })));
+    const names = el('span', { className: 'names', aria: { hidden: true } }, ...['WOATA', 'GOATA'].map(name => el('span', { textContent: name, className: LABEL[v.id].endsWith(name) ? 'me' : '' })));
     kids.unshift(el('p', { className: 'big' }, n, 'out of 10')); kids.push(el('div', { className: 'zones' }, b, names));
     kids.push(el('p', { textContent: `${(ranked.length === 1 ? FEET : PLAIN)[v.id]}${ranked.length > 1 ? ` Weakest: ${lower(ranked[0].t.name)}. Strongest: ${lower(ranked.at(-1).t.name)}.` : ''}` }));
   } else kids.push(el('p', { textContent: `${noLabel(v)} The usual causes are a foot hidden behind the other one, cut off or blurred, too few steps, or a camera that is too far away.` }));

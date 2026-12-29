@@ -17,7 +17,7 @@ export const LIMITS = {
   knee: { low: [1, -2], high: [6, 9], soft: 'high', rounds: 0.1, slack: 0.5 }, // % of leg length off the hip-ankle line, + is outward
   trunk: { low: [4, 0], rounds: 1, slack: 1 },                            // % of leg length the chest moves over the standing foot
 };
-export const BANDS = { goata: 6.5, woata: 4.5 }; // 6.5 and up is GOATA, below 4.5 is WOATA, 5.5 is the exact middle
+export const BANDS = { goata: 6.5, middle: 5.5, woata: 4.5 }; // 6.5 and up is GOATA, below 4.5 is WOATA, 5.5 is the exact middle
 
 // The tracker puts every knee this much further out than it is, in % of leg length. Measured on the Blender man, whose
 // knees are known: the same on straight walks, turns and spins, and whether they cave in or bow out.
@@ -34,6 +34,8 @@ export function scoreOf(trait, value) {
   return Math.min(9.9, Math.max(1.1, tenth(Math.min(...edges))));
 }
 export const band = score => !Number.isFinite(score) ? 'unknown' : score >= BANDS.goata ? 'goata' : score < BANDS.woata ? 'woata' : 'mixed';
+// The label for the whole walk always picks a side.
+const label = score => band(score) !== 'mixed' ? band(score) : score >= BANDS.middle ? 'nearGoata' : 'nearWoata';
 const grade = (trait, v) => band(scoreOf(trait, v));
 const deg = r => r * 180 / Math.PI;
 const spread = a => { const m = median(a); return median(a.map(x => Math.abs(x - m))); };
@@ -63,7 +65,8 @@ export const METHOD = {
     'This is not a medical test. A WOATA result does not mean an injury is coming, and plenty of healthy people turn their feet out: in one study of 60 healthy adults, feet ranged from about 10° in to 14° out.',
   ],
   rules: [
-    'Every trait is scored from 1 to 10. 5.5 is the exact middle. 6.5 and up counts as GOATA, below 4.5 counts as WOATA, and anything between is in between.',
+    'Every trait is scored from 1 to 10. 5.5 is the exact middle.',
+    'The label comes from the overall score: 6.5 and up is certified GOATA, 5.5 to 6.4 leans GOATA, 4.5 to 5.4 leans WOATA, and below 4.5 is certified WOATA.',
     'The scale flattens towards both ends. An 8 is already extremely good, and nobody gets a true 10 or a true 1.',
     'Every bar runs from 1 on the left to 10 on the right. The soft red ends are the rare extremes, so far right is rare and very good. The colour of the number says how good it is, from red to green.',
     'The overall score is the average of every trait, and it alone decides the label. Foot direction and heel flick count four times and knee direction twice, because the slides back them best and the camera sees them best. Chest over foot counts once. When only one foot could be read, that trait counts half as much.',
@@ -191,7 +194,7 @@ export function verdict(sides) {
   const clear = feet.some(s => Number.isFinite(s.score)), all = feet.every(s => Number.isFinite(s.score)), only = missing.length === 1 ? feet.find(s => s.foot !== missing[0]) : null;
   if (missing.length > 1 || !clear || good.length < 3 && !all || only && (only.steps < (sides['foot' + missing[0]].reason === 'thin' ? 2 : 3) || good.length < 4)) return { n: good.length, missing, clear, score: NaN, id: 'unknown' };
   const parts = TRAITS.map(t => ({ w: t.weight, s: traitScore(sides, t) })).filter(p => Number.isFinite(p.s)), score = tenth(parts.reduce((a, p) => a + p.s * p.w, 0) / parts.reduce((a, p) => a + p.w, 0));
-  return { n: good.length, missing, clear, score, id: band(score) };
+  return { n: good.length, missing, clear, score, id: label(score) };
 }
 
 // Used when someone moves a foot line to correct it.

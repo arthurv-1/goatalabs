@@ -24,7 +24,7 @@ export const ICONS = {
 };
 
 // The label at the top of a result. It is this site's own, and the page always says so next to it.
-export const LABEL = { goata: 'Certified GOATA', woata: 'Certified WOATA', mixed: 'Mixed: not certified', unknown: 'Not enough to judge' };
+export const LABEL = { goata: 'Certified GOATA', woata: 'Certified WOATA', nearGoata: 'Leans GOATA', nearWoata: 'Leans WOATA', unknown: 'Not enough to judge' };
 
 // How far a knee or chest moved is a share of leg length, which means nothing to a reader, so it is said in words.
 const knee = v => v >= -0.5 && v < 0.5 ? 'in line' : v < 0 ? (v < -2 ? 'caves in' : 'slightly in') : v < 1 ? 'barely out' : v <= 6 ? 'slightly out' : 'far out';

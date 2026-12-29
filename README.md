@@ -47,7 +47,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 
 ## How the 1 to 10 scale works
 
-- 6.5 and up is GOATA, below 4.5 is WOATA, and 5.5 is the exact middle.
+- The label comes from the overall score: 6.5 and up is certified GOATA, 5.5 to 6.4 leans GOATA, 4.5 to 5.4 leans WOATA, below 4.5 is certified WOATA.
 - The scale flattens towards both ends, so nothing reaches 10 or 1. Perfectly straight feet score 8.2.
 - The overall score is a weighted average: foot direction and heel flick count 4 times, knee direction twice, chest over foot once.
 - There is no label without a clear look at both feet, on at least 2 steps each. When one foot was only seen on a single step and the other on at least 2, there is a label, marked as a rough score.
