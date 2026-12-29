@@ -35,6 +35,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `blender/man.py`: builds the man and both walks in Blender (`WALKS` holds how GOATA and WOATA differ). `blender/video.py` makes the side-by-side video. To update the site's copy: `blender -b --factory-startup --python blender/man.py -- <folder> web`, then copy `man.bin` into `model/`. The body is MakeHuman's, free to use (CC0)
 - `js/models.js`: downloads and stores the tracker
 - `js/pose.js`: reads the video and follows one person
+- `js/refill.js`: when the head goes out of the picture the tracker loses the legs, so this pastes the last whole view above the picture and looks again
 - `js/legs.js`: keeps left and right straight, removes glitches, smooths
 - `js/facing.js`: works out which way the person faces, so only the parts where they walk away get scored
 - `js/foot.js`: outlines each shoe, learns its size and fits it to every step to get its angle
@@ -56,7 +57,9 @@ What counts as good follows [The GOATA Methodology slides](https://www.gomotiona
 ## Known limits
 
 - Only views from behind. Clips from the front or side are turned away, and turns inside a clip are skipped. The result says how much was scored.
-- Foot direction was checked on the Blender man, whose angles are known. Straight feet read as 0° to 1°, feet about 12° out as 6° to 8°, and feet 25° out as 22° to 25° on a straight walk, 18° to 19° when he turns around in the middle, and 14° to 15° with a full spin. So turned-out feet come out a little too good, never too bad. When the feet cross behind each other there is no label.
+- The picture can dip down to the legs for a second or two, as long as the hips stay in it. Below that nothing can be followed, and those seconds are left out. A clip that never shows enough of the body is turned away with a message that says what to pick instead.
+- Hard shadows next to a shoe can still shift its angle by a few degrees.
+- Foot direction was checked on the Blender man, whose angles are known. Straight feet read as 0° to 1°, feet about 12° out as 6° to 9°, and feet 25° out as 22° to 26° on a straight walk, 18° to 19° when he turns around in the middle, and 14° to 15° with a full spin. So turned-out feet come out a little too good, never too bad. When the feet cross behind each other there is no label.
 - Two browsers can outline a shoe slightly differently, so the same video can move by a few tenths of a point between them.
 - At most 480 frames are checked: about 16 seconds at 30 frames a second, longer for slowed-down clips.
 - Foot angles move a few degrees from step to step, so trust the middle value over any single step.

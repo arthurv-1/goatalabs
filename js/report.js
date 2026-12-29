@@ -43,7 +43,8 @@ function drawOverall() {
     kids.unshift(el('p', { className: 'big' }, n, 'out of 10')); kids.push(el('div', { className: 'zones' }, b, names));
     kids.push(el('p', { textContent: `${PLAIN[v.id]}${ranked.length > 1 ? ` Weakest: ${lower(ranked[0].t.name)}. Strongest: ${lower(ranked.at(-1).t.name)}.` : ''}` }));
   } else kids.push(el('p', { textContent: `${noLabel(v)} The usual causes are a foot hidden behind the other one, cut off or blurred, too few steps, or a camera that is too far away.` }));
-  if (!A.used.whole) kids.push(el('p', { textContent: `Scored ${plural(A.used.steps, 'step')}, from ${Math.round(A.used.seconds)} of the ${Math.round(A.frames.length / A.fps)} seconds. The rest was left out, because the person was turning or not walking away from the camera.` }));
+  if (!A.used.whole) kids.push(el('p', { textContent: `Scored ${plural(A.used.steps, 'step')}, from ${A.used.seconds.toFixed(1)} of the ${(A.frames.length / A.fps).toFixed(1)} seconds. The rest was left out, because ${A.used.why === 'cropped' ? "the legs couldn't be followed there" : 'the person was turning or not walking away from the camera'}.` }));
+  if (known && Math.min(...['L', 'R'].map(f => A.sides['foot' + f].steps)) < 3) kids.push(el('p', { textContent: "This is a rough score, because a foot could only be measured on 2 steps. A longer clip would make it surer." }));
   kids.push(el('p', { className: 'hint' }, 'Made for fun, not an official certification. ', how));
   $('verdict').replaceChildren(...kids); if (had) head.focus({ preventScroll: true });
 }

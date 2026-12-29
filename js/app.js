@@ -36,6 +36,7 @@ $('file').addEventListener('change', e => {
   if (file) run(file);
 });
 $('retry').addEventListener('click', () => lastFile && run(lastFile));
+$('pick').addEventListener('click', () => $('file').click());
 $('again').addEventListener('click', () => { history.state?.walk ? history.back() : openStart(); });
 $('last').addEventListener('click', () => { history.pushState({ walk: 1 }, ''); openResults(); });
 addEventListener('popstate', e => { if (shown === 'working') return; e.state?.walk && S.A ? openResults() : openStart(); });
@@ -56,7 +57,7 @@ addEventListener('drop', e => {
 // --- Waiting -----------------------------------------------------------------
 const PARTS = {
   open: ['Opening the video', 0, 0], load: ['Downloading the tracker', 0, 0], speed: ['Checking how fast the walk plays', 0, 0.02],
-  track: ['Following the body', 0.02, 0.4], shoes: ['Outlining each foot', 0.4, 0.95], measure: ['Measuring each step', 0.95, 1],
+  track: ['Following the body', 0.02, 0.36], refill: ['Finding the legs again', 0.36, 0.4], shoes: ['Outlining each foot', 0.4, 0.95], measure: ['Measuring each step', 0.95, 1],
 };
 function waiting() {
   let part = '', began = 0;
@@ -110,7 +111,9 @@ async function run(file) {
 function fail(code) {
   show('start');
   $('errorText').textContent = ERRORS[code];
-  $('retry').hidden = ["notvideo", "short", "side", "front"].includes(code);
+  // Trying again only helps when the clip itself wasn't the problem. Otherwise show what to pick instead.
+  const clip = ['notvideo', 'format', 'nopicture', 'short', 'nobody', 'side', 'front', 'turning', 'cropped', 'steps', 'feet'].includes(code);
+  $('retry').hidden = clip; $('pick').hidden = !clip; $('howto').hidden = !clip || ['notvideo', 'format', 'nopicture'].includes(code);
   $('error').hidden = false;
   $('file').focus({ preventScroll: true }); $('error').scrollIntoView({ block: 'nearest' });
 }

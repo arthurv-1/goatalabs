@@ -30,26 +30,37 @@ export async function createFootFinder() {
       const ax = Math.round((own.ankle.x - cx + R) / (2 * R) * GRID), ay = Math.round((own.ankle.y - cy + R) / (2 * R) * GRID);
       let hit = 0;
       for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) hit += add[(ay + dy) * GRID + ax + dx] || 0;
-      if (hit > 20 && n < GRID * GRID * 0.6) masks.push(add);
+      masks.push(hit > 20 && n < GRID * GRID * 0.6 ? add : null);
     }
     const unit = 2 * R / GRID; // video pixels per grid cell
     const to = p => ({ x: (p.x - cx + R) / unit, y: (p.y - cy + R) / unit }), from = p => ({ x: p.x * unit + cx - R, y: p.y * unit + cy - R });
     return { masks, S: shank / unit, to, from };
   };
+  const vote = (masks, need) => masks[0].map((_, i) => masks.reduce((a, m) => a + m[i], 0) >= need ? 1 : 0);
   const spots = own => [mix(own.heel, own.ankle, 0.2), mix(own.heel, own.toe, 0.8)];
   return {
     // A foot in the air: the whole outline, to see how the sole tilts.
     lifted(source, own, other, shank) {
       const { masks, S, to, from } = outlines(source, own, shank, spots(own)), body = new Uint8Array(GRID * GRID);
-      for (const m of masks) for (let i = 0; i < body.length; i++) body[i] |= m[i];
+      for (const m of masks) if (m) for (let i = 0; i < body.length; i++) body[i] |= m[i];
       const conv = l => ({ knee: to(l.knee), ankle: to(l.ankle), heel: to(l.heel) });
       return shoe(body, conv(own), conv(other), S, from);
     },
     // A foot on the ground: only what most of the outlines agree on, kept for the shoe fit below.
     planted(source, own, other, shank) {
-      const { masks, S, to, from } = outlines(source, own, shank, [...spots(own), { x: own.heel.x, y: own.heel.y + 0.09 * shank }]);
-      if (!masks.length) return null;
-      const need = masks.length > 1 ? 2 : 1, body = masks[0].map((_, i) => masks.reduce((a, m) => a + m[i], 0) >= need ? 1 : 0);
+      const { masks, S, to, from } = outlines(source, own, shank, [...spots(own), { x: own.heel.x, y: own.heel.y + 0.09 * shank }]), got = masks.filter(Boolean);
+      if (!got.length) return null;
+      let body = vote(got, got.length > 1 ? 2 : 1);
+      // Hard sunlight glues the shadow to the shoe, and then the outlines disagree. Asking for the leg instead leaves the
+      // shadow out, but that only counts when the shoe came along with it: a sock often splits the two.
+      const heel = to(own.heel), low = m => { let n = 0; for (let y = Math.max(0, Math.round(to(own.ankle).y)); y < GRID; y++) for (let x = Math.max(0, Math.round(heel.x - 0.5 * S)); x < Math.min(GRID, heel.x + 0.5 * S); x++) n += m[y * GRID + x]; return n; };
+      const sizes = got.map(low); if (Math.max(...sizes) > 1.25 * Math.min(...sizes)) {
+        const leg = outlines(source, own, shank, [own.ankle, mix(own.ankle, own.knee, 0.4)]).masks, clean = [masks[0], ...leg].filter(Boolean);
+        if (clean.length > 1) {
+          const c = vote(clean, 2), side = Math.round(0.15 * S), end = m => { for (let y = GRID - 1; y >= 0; y--) for (let x = Math.max(0, Math.round(heel.x) - side); x <= Math.min(GRID - 1, Math.round(heel.x) + side); x++) if (m[y * GRID + x]) return y; return -1; };
+          if (masks[0] && end(c) >= end(masks[0]) - 0.05 * S && low(body) > 1.12 * low(c)) body = c;
+        }
+      }
       const conv = l => Object.fromEntries(['knee', 'ankle', 'heel', 'toe'].map(k => [k, to(l[k])]));
       return { body, own: conv(own), other: conv(other), S, from, frame: { from: to({ x: 0, y: 0 }), to: to({ x: source.videoWidth, y: source.videoHeight }) } };
     },

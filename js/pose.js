@@ -4,6 +4,7 @@ import { loadModels, build } from './models.js';
 import { CantRead, stopIf } from './errors.js';
 import { dropGlitches, cleanLegs } from './legs.js';
 import { findSteps } from './gait.js';
+import { refill } from './refill.js';
 
 export const MAX_FRAMES = 480;
 const FRAMES_PER_STEP = 40; // plenty to catch the heel flick; more only costs time
@@ -96,18 +97,22 @@ function followOne(seen) {
 function createReader(video, landmarker, signal) {
   const W = video.videoWidth, H = video.videoHeight, canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d', { willReadFrequently: true });
   let clock = 0;
-  return async (times, gapMs, onEach = () => {}) => {
+  const detect = (source, gapMs, h) => landmarker.detectForVideo(source, clock += Math.max(1, Math.round(gapMs))).landmarks.map(l => l.map(p => ({ x: p.x * W, y: p.y * h, v: p.visibility })));
+  const read = async (times, gapMs, onEach = () => {}) => {
     const seen = [];
     for (const t of times) {
       stopIf(signal);
       await seek(video, t);
       g.drawImage(video, 0, 0, W, H);
-      const res = landmarker.detectForVideo(canvas, clock += Math.max(1, Math.round(gapMs)));
-      seen.push({ t, people: res.landmarks.map(l => { const pts = l.map(p => ({ x: p.x * W, y: p.y * H, v: p.visibility })); return { pts, box: boxOf(pts) }; }) });
+      seen.push({ t, people: detect(canvas, gapMs, H).map(pts => ({ pts, box: boxOf(pts) })) });
       onEach(seen.length / times.length);
     }
     return followOne(seen);
   };
+  let tall = null;
+  // The same for a picture that `draw` paints itself, `h` pixels high.
+  const look = gapMs => (draw, h) => { if (tall?.height !== h) tall = new OffscreenCanvas(W, h); draw(tall.getContext('2d', { willReadFrequently: true })); return detect(tall, gapMs, h); };
+  return { read, look };
 }
 
 // How long one step lasts on screen, in seconds. Slowed-down footage gives a long step.
@@ -128,7 +133,7 @@ export async function trackVideo(video, onProgress = () => {}, signal) {
   stopIf(signal);
   const landmarker = await createLandmarker(models);
   try {
-    const srcFps = await measureFps(video), read = createReader(video, landmarker, signal);
+    const srcFps = await measureFps(video), { read, look } = createReader(video, landmarker, signal);
     let fps = srcFps;
     while (fps > 60) fps /= 2;
     // Too many frames to read them all: find out how fast the walk plays, then spread the frames
@@ -141,6 +146,7 @@ export async function trackVideo(video, onProgress = () => {}, signal) {
     const total = Math.max(1, Math.floor(video.duration * fps)), count = Math.min(total, MAX_FRAMES);
     const times = Array.from({ length: count }, (_, i) => Math.min((i + 0.5) / fps, video.duration - 0.001));
     const frames = await read(times, 1000 / fps, p => onProgress(p, 'track'));
+    await refill(video, frames, seek, look(1000 / fps), p => onProgress(p, 'refill'), () => stopIf(signal));
     return { frames, fps, srcFps, W: video.videoWidth, H: video.videoHeight, truncated: total > count };
   } finally { landmarker.close(); }
 }
