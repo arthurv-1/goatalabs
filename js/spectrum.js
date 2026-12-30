@@ -22,6 +22,8 @@ const ramp = stops => {
 const rating = ramp(RATING), rare = ramp(RARE);
 const NONE = '#8e8e96';
 export const tint = score => Number.isFinite(score) ? `rgb(${rating(score)})` : NONE;
+// On the video a line is simply one or the other: green on the GOATA side of the middle, red on the WOATA side.
+export const verdictColor = score => !Number.isFinite(score) ? 'rgb(255 255 255 / .75)' : score >= 5.5 ? '#3fe07f' : '#ff4b42';
 // The bar's colour at 0 (left end) to 1 (right end).
 const FADE = 0.15, shade = at => { const near = 1 - Math.abs(at * 2 - 1), a = Math.min(1, near / 2 / FADE); return `rgb(${rare(near)} / ${(a * a * (3 - 2 * a)).toFixed(3)})`; };
 const STEPS = Array.from({ length: 33 }, (_, i) => i / 32);

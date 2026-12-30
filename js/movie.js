@@ -1,16 +1,19 @@
-// Makes the breakdown video: the clip in slow motion, freezing at each telling moment to explain it.
+// Makes the breakdown video: the clip in slow motion. At each telling moment it stops, explains it, rewinds a little and plays
+// it once more before it goes on.
 // Every frame is drawn and encoded on this device, then handed over as an MP4.
 import { closeVideo, openVideo, seek } from './open.js';
 import { CantRead, stopIf } from './errors.js';
 import { TRAITS, traitScore } from './score.js';
-import { SIDE, SITE, LABEL, lower, out, explain } from './words.js';
-import { tint, drawBar, place } from './spectrum.js';
-import { shape, live, example } from './guides.js';
-import { CLIP as FONT, clamp, mix, ease, glide, part, box, wrap, stroke, arrow, label, measureLabel } from './callout.js';
+import { SIDE, SITE, LABEL, lower, out, angle, explain } from './words.js';
+import { tint, verdictColor, drawBar, place } from './spectrum.js';
+import { shape, follow, example } from './guides.js';
+import { FONT, clamp, mix, ease, glide, part, wrap, marks, degrees, words, caption, measureCaption } from './callout.js';
+import { cutout } from './cutout.js';
 
 const MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/+esm';
-const W = 1080, H = 1920, FPS = 30, HOLD = 3, OUTRO = 5, MOST = 6;
-const TITLE = 52; // size of a label's title; everything in the label scales from it
+const W = 1080, H = 1920, FPS = 30, OUTRO = 5, MOST = 6;
+const HOLD = 1.7, BACK = 0.8, AGAIN = 1.3, LEAVE = 0.45, REWIND = 0.5; // seconds: stopped, rewinding, playing it again, moving on, and how much of the walk is rewound
+const TITLE = 62; // size of a caption's title
 
 // The moments worth stopping for: both feet for the two traits that count most, then the strongest of the rest.
 function choose(A) {
@@ -42,11 +45,16 @@ export async function makeMovie(A, result, { onProgress, signal }) {
 
   try {
     // --- Plan every frame first, so progress is honest ---
-    const moments = choose(A).map(m => ({ ...m, ...shape(A, m.r), at: A.frames[m.r.frame].t })), end = A.frames.at(-1).t;
+    const moments = choose(A).map(m => ({ ...m, tall: shape(A, m.r).tall * (m.t.weight >= 4 ? 0.8 : 1), at: A.frames[m.r.frame].t })), end = A.frames.at(-1).t;
     // A clip that was already slowed needs less slowing here.
     const real = A.slowed ? clamp(A.pace / 110, 0.05, 1) : 1, slow = (A.srcFps > 45 ? 1 / 4 : 1 / 3) / real, long = end * real > 7, plan = [];
     for (let t = A.frames[0].t, k = 0; t <= end;) {
-      if (moments[k] && t >= moments[k].at - 1e-6) { for (let n = 0; n < HOLD * FPS; n++) plan.push({ m: moments[k], h: n / FPS }); k++; continue; }
+      if (moments[k] && t >= moments[k].at - 1e-6) {
+        const m = moments[k++], back = Math.min(REWIND / real, m.at - A.frames[0].t), next = moments[k]?.at ?? end, add = (secs, at, leave = () => 0) => { for (let n = 1, all = Math.round(secs * FPS); n <= all; n++) plan.push({ m, h: ++m.said / FPS, t: at(n / all), leave: leave(n / all) }); };
+        m.said = -1; add(HOLD, () => m.at);
+        if (back > 0.15 / real) { add(BACK, u => m.at - back * glide(u)); add(Math.min(AGAIN, back / slow), u => m.at - back * (1 - u)); } else add(1.3, () => m.at);
+        t = Math.min(m.at + LEAVE * slow, next); add(LEAVE, u => mix(m.at, t, u), u => u); t += 1e-4; continue;
+      }
       // Long walks pass at normal speed between the parts being explained.
       const fast = long && !moments.some(m => Math.abs(m.at - t) * real < 0.55);
       plan.push({ t, fast }); t = Math.min(t + (fast ? 1 / real : slow) / FPS, moments[k]?.at ?? Infinity);
@@ -57,36 +65,36 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     // It stays inside the picture, away from black bars.
     const N = A.inner, w0 = Math.min(N.r - N.x, (N.b - N.y) * W / H), h0 = w0 * H / W, count = A.frames.length;
     const base = i => { let x = 0, n = 0; for (let j = Math.max(0, i - 8); j <= Math.min(count - 1, i + 8); j++) { x += (A.legs.L[j].hip.x + A.legs.R[j].hip.x) / 2; n++; } return { x: clamp(x / n - w0 / 2, N.x, N.r - w0), y: (N.y + N.b - h0) / 2, w: w0 }; };
-    const focus = m => { const w = clamp((A.legs.size[m.r.frame] ?? A.legs.shank) * m.tall * 1.06, w0 * 0.42, w0), h = w * H / W; return { x: clamp(m.aim.x - w / 2, N.x, N.r - w), y: clamp(m.aim.y - h * 0.6, N.y, Math.max(N.y, N.b - h)), w }; };
+    const focus = (m, aim) => { const w = clamp((A.legs.size[m.r.frame] ?? A.legs.shank) * m.tall * 1.06, w0 * 0.42, w0), h = w * H / W; return { x: clamp(aim.x - w / 2, N.x, N.r - w), y: clamp(aim.y - h * 0.6, N.y, Math.max(N.y, N.b - h)), w }; };
     const index = t => { let i = Math.round(t * A.fps); i = clamp(i, 0, count - 1); while (i > 0 && A.frames[i].t > t + 1e-6) i--; while (i < count - 1 && A.frames[i + 1].t <= t + 1e-6) i++; return i; };
+    // What to look at around a moment, without the small shakes.
+    const steady = (m, i) => { let x = 0, y = 0, n = 0; for (let j = Math.max(0, i - 2); j <= Math.min(count - 1, i + 2); j++) { const { aim } = follow(A, m.r, j); x += aim.x; y += aim.y; n++; } return { x: x / n, y: y / n }; };
     let at = -1;
     const picture = async (i, win) => {
       if (i !== at) { await seek(video, A.frames[i].t); at = i; }
       const k = W / win.w; g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(video, 0, 0, A.W, A.H); return k;
     };
 
-    const pill = text => { g.font = `700 34px ${FONT}`; const w = g.measureText(text).width; box(g, 56, 132, w + 48, 64, 32, 'rgb(10 10 12 / .78)'); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(text, 80, 176); };
+    const speed = text => { g.save(); g.textAlign = 'left'; words(g, text, 60, 176, 34, 600); g.restore(); };
     // Wherever the video ends up, people can see where it came from.
-    const mark = () => { g.save(); g.font = `600 25px ${FONT}`; const w = g.measureText(SITE).width + 40; box(g, W - 56 - w, 138, w, 52, 26, 'rgb(10 10 12 / .62)'); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(SITE, W - 36 - w, 173); g.restore(); };
+    const mark = () => { g.save(); g.textAlign = 'right'; words(g, SITE, W - 60, 175, 28, 600); g.restore(); };
     const fraction = A.srcFps > 45 ? '1/4 speed' : '1/3 speed';
 
     async function draw(f) {
       if ('end' in f) { g.setTransform(1, 0, 0, 1, 0, 0); outro(g, A, result, f.end); return; }
       if (!f.m) {
-        const i = index(f.t), k = await picture(i, base(i));
-        const win = base(i); g.setTransform(1, 0, 0, 1, 0, 0); for (const t of ['foot', 'flick']) for (const l of live(A, t, i)) stroke(g, l.pts.map(p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k })), tint(l.score), 10); pill(f.fast ? 'Normal speed' : fraction); mark(); return;
+        const i = index(f.t); await picture(i, base(i));
+        g.setTransform(1, 0, 0, 1, 0, 0); speed(f.fast ? 'Normal speed' : fraction); mark(); return;
       }
-      const { m, h } = f, i = m.r.frame, a = base(i), b = focus(m), z = ease(h / 0.55) * (1 - glide((h - HOLD + 0.4) / 0.4)), win = { x: mix(a.x, b.x, z), y: mix(a.y, b.y, z), w: mix(a.w, b.w, z) };
-      const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(m.aim), color = tint(m.r.score);
+      const { m, h } = f, i = index(f.t), now = follow(A, m.r, i), z = ease(h / 0.55) * (1 - glide(f.leave)), a = base(i), b = focus(m, steady(m, i)), win = { x: mix(a.x, b.x, z), y: mix(a.y, b.y, z), w: mix(a.w, b.w, z) };
+      const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(now.aim), color = verdictColor(m.r.score), cut = now.flat ? await cutout(A, video, i, m.r.foot) : null;
       g.setTransform(1, 0, 0, 1, 0, 0);
-      const dim = g.createRadialGradient(aim.x, aim.y, 240, aim.x, aim.y, 1050); dim.addColorStop(0, 'rgb(5 5 6 / 0)'); dim.addColorStop(1, `rgb(5 5 6 / ${0.66 * z})`); g.fillStyle = dim; g.fillRect(0, 0, W, H);
-      g.save(); g.globalAlpha = 1 - part(h, HOLD - 0.4, HOLD - 0.12);
-      const lt = glide(part(h, 0.25, 0.65)); if (m.dash) stroke(g, m.dash.map(on), '#fff', 6, lt, [2.6, 3]); stroke(g, m.pts.map(on), color, 14, lt);
-      const info = { title: `${m.t.name}${m.f === 'B' ? '' : `, ${lower(SIDE[m.f])}`}`, text: explain(m.t.id, m.r.v, m.r.grade), score: m.r.score, grade: m.r.grade };
-      // Keep the label clear of the body part and of the buttons apps lay over the right and bottom edges.
-      const size = measureLabel(g, info, TITLE, 880, FONT), above = aim.y > 860, x = clamp(aim.x - size.w * 0.6, 60, W - 100 - size.w), y = above ? Math.max(220, aim.y - 330 - size.h) : Math.min(1440 - size.h, aim.y + 330);
-      const from = { x: x + size.w * (aim.x > x + size.w / 2 ? 0.36 : 0.64), y: above ? y + size.h + 20 : y - 20 }, d = Math.hypot(aim.x - from.x, aim.y - from.y) || 1, to = { x: aim.x - (aim.x - from.x) / d * 48, y: aim.y - (aim.y - from.y) / d * 48 };
-      arrow(g, from, to, 9, glide(part(h, 0.6, 0.95))); label(g, info, size, x, y, TITLE, part(h, 0.45, 0.8)); g.restore(); mark();
+      const dim = g.createRadialGradient(aim.x, aim.y, 240, aim.x, aim.y, 1050); dim.addColorStop(0, 'rgb(5 5 6 / 0)'); dim.addColorStop(1, `rgb(5 5 6 / ${0.5 * z})`); g.fillStyle = dim; g.fillRect(0, 0, W, H);
+      // The caption stays in one place, clear of the body part and of the buttons apps lay over the right and bottom edges.
+      const info = { title: `${m.t.name}${m.f === 'B' ? '' : `, ${lower(SIDE[m.f])}`}`, text: explain(m.t.id, m.r.v, m.r.grade), score: m.r.score }, size = measureCaption(g, info, TITLE, 860);
+      m.put ??= (y => y > 900 ? 300 : 1430 - size.h)((shape(A, m.r).aim.y - b.y) * W / b.w);
+      const t = part(h, 0.25, 1.15); g.save(); g.globalAlpha = now.show * (1 - f.leave); marks(g, now, on, color, 8, t, cut); degrees(g, now, on, angle(m.t.id, m.r.v), 58, t, { x: 60, y: m.put < 900 ? m.put + size.h + 20 : 220, r: W - 60, b: m.put < 900 ? 1500 : m.put - 20 }, m); g.restore();
+      g.save(); g.globalAlpha = 1 - f.leave; caption(g, info, size, W / 2, m.put, TITLE, color, part(h, 0.45, 0.8)); g.restore(); mark();
     }
 
     for (let n = 0; n < plan.length; n++) {

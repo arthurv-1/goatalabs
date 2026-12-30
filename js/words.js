@@ -41,15 +41,17 @@ export const say = (trait, v) => {
     case 'trunk': return d < 1 ? 'Chest stays in the middle' : v < 0 ? 'Chest moves away from the foot' : v < 4 ? 'Chest barely moves over the foot' : 'Chest moves over the foot';
   }
 };
-// The one-line comparison under each reading in the demo and the breakdown video.
+// The one-line comparison under each reading. The white line is always drawn next to it.
 export const AIM = {
-  foot: ['Right where GOATA wants it.', 'GOATA points it straight ahead.'],
+  foot: ['Right along the white line, like GOATA.', 'GOATA keeps them on the white line.'],
   flick: ['That is the "heel away" GOATA wants.', 'GOATA moves the heel out.'],
   knee: ['A slight outward bow, like GOATA.', 'GOATA bows it slightly outward.'],
   trunk: ['Loaded over one leg, like GOATA.', 'GOATA moves it over the foot.'],
 };
-export const explain = (trait, v, grade) => `${say(trait, v)}. ${AIM[trait][grade === 'goata' ? 0 : 1]}`;
-// Short form, for the rows and the tag beside the line on the video.
+export const explain = (trait, v, grade) => `${say(trait, v)}. ${trait === 'flick' && grade === 'goata' && v >= 4 ? 'Close enough to straight up for GOATA.' : AIM[trait][grade === 'goata' ? 0 : 1]}`;
+// The number beside the line on the video. Nothing when it is as good as straight.
+export const angle = (trait, v) => { const d = Math.round(Math.abs(v)); return trait === 'foot' && d >= 3 || trait === 'flick' && d >= 4 ? `${d}°` : ''; };
+// Short form, for the rows.
 export const brief = (trait, v) => {
   const d = Math.round(Math.abs(v));
   switch (trait) {

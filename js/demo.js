@@ -1,17 +1,17 @@
 // The example on the start page: the hologram man walking, freezing on one part at a time while its score fills in.
 // Everything on screen is worked out from one clock, so it can pause, jump and hold still cleanly.
 import { TERMS, scoreOf, verdict } from './score.js';
-import { $, el, LABEL, TRAIT, ICONS, upper, brief, out, explain } from './words.js';
-import { tint, bar, setBar, place } from './spectrum.js';
+import { $, el, LABEL, TRAIT, ICONS, upper, brief, out, angle, explain } from './words.js';
+import { tint, verdictColor, bar, setBar, place } from './spectrum.js';
 import { getMan, camera, drawFloor } from './man.js';
-import { READINGS } from './pictures.js';
-import { TEXT, mix, ease, glide, part, stroke, box } from './callout.js';
+import { READINGS, linesOf } from './pictures.js';
+import { mix, ease, glide, part, marks, degrees, words, wrapEven, FONT } from './callout.js';
 
 // Measured on the man himself at each freeze, and put through the same scoring as a real clip.
 const VALUES = READINGS;
 // Which foot, and how many walking cycles in, each freeze happens.
 const STOPS = [{ trait: 'foot', foot: 'R', at: 0.84 }, { trait: 'flick', foot: 'R', at: 1.18 }, { trait: 'knee', foot: 'L', at: 2.22 }, { trait: 'trunk', foot: 'R', at: 2.78 }];
-const HOLD = 2.6, ZOOM = { foot: 3.3, flick: 3.1, knee: 1.6, trunk: 1.25 };
+const HOLD = 2.6, ZOOM = { foot: 3.3, flick: 3.1, knee: 1.45, trunk: 0.92 }, HIGH = { foot: 0.56, flick: 0.56, knee: 0.45, trunk: 0.36 }; // how far down the picture the part sits, above the words
 
 const LINE = []; let total = 0;
 { let from = 0; for (const s of STOPS) { const take = 0.55 + (s.at - from) * 0.95; LINE.push({ walk: [from, s.at], take }, { stop: s, take: HOLD }); from = s.at; } LINE.push({ walk: [from, from + 2.4], take: 3.6, end: true }); }
@@ -67,21 +67,17 @@ function draw() {
   // Which two points each part is measured between. The camera moves in on the middle of them.
   const ends = cam => ({ foot: () => [at(cam, 'heel'), at(cam, 'toe')], flick: () => [at(cam, 'heelSole'), at(cam, 'toeSole')], knee: () => [at(cam, 'knee'), at(cam, 'knee')], trunk: () => { const a = at(cam, 'hip', 'L'), b = at(cam, 'hip', 'R'); return [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, cam(P.pts.chest)]; } })[stop.trait]();
   const z = stop ? ease(h / 0.6) * (1 - glide((h - HOLD + 0.4) / 0.4)) : 0; let cam = wide;
-  if (stop) { const [a, b] = ends(wide), aim = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; cam = wide.zoomed(aim, { x: mix(aim.x, W * 0.5, z), y: mix(aim.y, H * 0.56, z) }, mix(1, ZOOM[stop.trait], z)); }
+  if (stop) { const [a, b] = ends(wide), aim = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; cam = wide.zoomed(aim, { x: mix(aim.x, W * 0.5, z), y: mix(aim.y, H * HIGH[stop.trait], z) }, mix(1, ZOOM[stop.trait], z)); }
 
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const fade = seg.end ? 1 - glide((u - 0.92) / 0.08) : k === 0 ? glide(h / 0.5) : 1, dim = 1 - 0.22 * z;
   drawFloor(g, cam, cycles * man.info.step, fade * dim, { gap: man.info.step / 4 }); const him = man.draw(P, cam, W, H, dpr, fade * dim); if (him) g.drawImage(him, 0, 0, W, H);
   if (!stop) return;
 
-  const r = READ[walk].rows[STOPS.indexOf(stop)], color = tint(r.score), lt = glide(part(h, 0.3, 0.75)); g.save(); g.globalAlpha = 1 - part(h, HOLD - 0.35, HOLD - 0.1);
-  const pts = { foot: ends(cam), flick: ends(cam), knee: ['hip', 'knee', 'ankle'].map(n => at(cam, n)), trunk: ends(cam) }[stop.trait];
-  if (stop.trait === 'foot') stroke(g, [at(cam, 'heel'), cam(P.pts['heel' + stop.foot].map((v, i) => v + (i === 2 ? 0.62 : 0)))], '#fff', 2.5, lt, [2.6, 3]); if (stop.trait === 'knee') stroke(g, [at(cam, 'hip'), at(cam, 'ankle')], '#fff', 2, lt, [2.6, 3]);
-  if (stop.trait === 'trunk') { const a = P.pts['ankle' + stop.foot]; stroke(g, [cam([a[0], 0.05, a[2]]), cam([a[0], 1.5, a[2]])], '#fff', 2, lt, [2.6, 3]); }
-  g.shadowColor = color; g.shadowBlur = 18; stroke(g, pts, color, 6, lt); g.shadowBlur = 0;
-  // One line of explanation, always in the same place.
-  const words = explain(stop.trait, r.v, r.grade ?? (r.score >= 6.5 ? 'goata' : 'woata')); g.globalAlpha *= part(h, 0.55, 0.9); g.font = `500 16px ${TEXT}`; g.textBaseline = 'middle';
-  const w = Math.min(W - 24, g.measureText(words).width + 36), x = (W - w) / 2, y = H - 66; box(g, x, y, w, 44, 22, 'rgb(5 5 6 / .82)'); g.fillStyle = '#e6e6ea'; g.textAlign = 'center'; g.fillText(words, W / 2, y + 23, w - 28); g.restore();
+  const r = READ[walk].rows[STOPS.indexOf(stop)], t0 = part(h, 0.3, 1.1), m = linesOf(stop.trait, P.pts, stop.foot, r.v), on = p => ({ ...cam(p) }); g.save(); g.globalAlpha = 1 - part(h, HOLD - 0.35, HOLD - 0.1);
+  marks(g, m, on, verdictColor(r.score), 3, t0); degrees(g, m, on, angle(stop.trait, r.v), 26, t0, { x: 8, y: 8, r: W - 8, b: H - 90 });
+  // The reason, always in the same place.
+  g.globalAlpha *= part(h, 0.55, 0.9); g.textAlign = 'center'; g.font = `600 17px ${FONT}`; const said = wrapEven(g, explain(stop.trait, r.v, r.score >= 6.5 ? 'goata' : 'woata'), W - 48); said.forEach((l, i) => words(g, l, W / 2, H - 34 - (said.length - 1 - i) * 23, 17, 600)); g.restore();
 }
 
 // --- Clock ----------------------------------------------------------------------

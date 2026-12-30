@@ -2,8 +2,9 @@
 import { seek } from './open.js';
 import { TRAITS, METHOD, SEEN, summarise, traitScore, labelOf, verdict } from './score.js';
 import { $, el, SIDE, TRAIT, LABEL, ERRORS, ICONS, lower, upper, plural, say, brief, both, heads, out, AIM } from './words.js';
-import { tint, bar, place } from './spectrum.js';
-import { stroke } from './callout.js';
+import { tint, verdictColor, bar, place } from './spectrum.js';
+import { marks } from './callout.js';
+import { cutout } from './cutout.js';
 import { shape, example, worst, perStep } from './guides.js';
 import { S } from './state.js';
 import { saveCard, saveFile, hasSheet } from './card.js';
@@ -125,9 +126,9 @@ function snap(i, foot, size, reach, r) {
     const c = el('canvas', { width: size, height: size }), q = c.getContext('2d'), l = A.legs[foot][i], seen = A.feet[i]?.[foot], shoe = seen?.fit ?? (seen?.toe && seen);
     if (S.A !== A) return c;
     await seek(A.thumbs, A.frames[i].t);
-    const mid = r?.trait === 'knee' ? shape(A, r).aim : shoe ? { x: (shoe.toe.x + shoe.heel.x) / 2, y: (shoe.toe.y + shoe.heel.y) / 2 } : l.heel, w = A.legs.size[i] * reach, k = size / w, x = mid.x - w / 2, y = mid.y - w * 0.6;
+    const mid = r?.trait === 'knee' ? shape(A, r).aim : shoe ? { x: (shoe.toe.x + shoe.heel.x) / 2, y: (shoe.toe.y + shoe.heel.y) / 2 } : l.heel, w = A.legs.size[i] * reach, k = size / w, { inner } = A, keep = (v, lo, hi) => hi > lo ? Math.min(hi, Math.max(lo, v)) : v, x = keep(mid.x - w / 2, inner.x, inner.r - w), y = keep(mid.y - w * 0.6, inner.y, inner.b - w); // no black edge where the clip ends
     q.setTransform(k, 0, 0, k, -x * k, -y * k); q.drawImage(A.thumbs, 0, 0, A.W, A.H); q.setTransform(1, 0, 0, 1, 0, 0);
-    if (r) stroke(q, shape(A, r).pts.map(p => ({ x: (p.x - x) * k, y: (p.y - y) * k })), tint(r.score), size / 46);
+    if (r) marks(q, shape(A, r), p => ({ x: (p.x - x) * k, y: (p.y - y) * k }), verdictColor(r.score), size / 110, 1, r.trait === 'foot' ? await cutout(A, A.thumbs, i, foot) : null);
     return c;
   });
   queue = job.catch(() => {}); return job;
@@ -135,7 +136,7 @@ function snap(i, foot, size, reach, r) {
 const shotFor = (r, size) => snap(r.frame, r.foot, size, r.trait === 'knee' ? 3 : 1.75, r);
 // --- Breakdown video -----------------------------------------------------------------
 let making = null, made = null;
-const MOVIE = 'Your walk in slow motion. It stops at the moments that decided your score, with an arrow and a short explanation at each one.';
+const MOVIE = 'Your walk in slow motion. It stops at the moments that decided your score, explains each one, then rewinds and plays it again.';
 function movieState(state, text = '') {
   const busy = state === 'busy', ready = state === 'ready' || state === 'stale';
   $('movieBar').hidden = $('movieStop').hidden = !busy; $('movieView').hidden = $('movieSave').hidden = !ready; $('movieMake').hidden = busy || state === 'ready';

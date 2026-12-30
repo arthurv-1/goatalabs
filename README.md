@@ -25,7 +25,8 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `js/spectrum.js`: the only colours on the site. Bars run from 1 (left) to 10 (right), aquamarine in the middle and fading through soft red at both ends (`RARE`). Numbers and lines go from soft red to soft green (`RATING`)
 - `js/card.js`: the "Save a picture" image
 - `js/movie.js`: the breakdown video: which moments to pause at, the slow motion and the closing card
-- `js/callout.js`: the arrow, label and line drawing shared by the video, the picture and the start page
+- `js/callout.js`: the thin lines, filled areas and caption text shared by the video, the picture and the start page
+- `js/cutout.js`: cuts out the legs and shoes, so what is drawn on the floor runs behind them
 - `js/hero.js`, `js/headline.js` and `js/reveal.js`: the trail of light on the start page, the headline that switches between GOATA and WOATA, and fading sections in on scroll
 - `js/man.js` and `model/man.bin`: the hologram man, drawn live so he stays sharp at any zoom. The file holds his body and both walks
 - `stamp.py`: **run `python stamp.py` before every upload.** It makes sure nobody gets a new page with old files
@@ -95,4 +96,4 @@ What counts as good follows [The GOATA Methodology slides](https://www.gomotiona
 
 ## Credits
 
-Funnel Display and Funnel Sans (the site) and TikTok Sans (labels in the breakdown video) are under the SIL Open Font License and stored in `assets/fonts/`.
+TikTok Sans, used everywhere, is under the SIL Open Font License and stored in `assets/fonts/` with its licence. The file there is the variable font cut down to Latin letters.

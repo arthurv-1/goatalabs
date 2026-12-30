@@ -99,3 +99,10 @@ export function tiltOf(line, foot, way, { pitch, down }) {
   let best = 0; for (let o = -80; o <= 80; o += 0.5) if (miss(o) < miss(best)) best = o;
   return tilt(best, pitch);
 }
+
+// Where the heel in a line would be if it went straight up behind the toes, for a foot tipped just as far.
+export function heelUp(line, way, { foot, v, pitch, down }) {
+  const turn = deg(Math.asin(Math.min(1, Math.max(-1, Math.tan(rad(v)) * Math.tan(rad(pitch)))))), now = view(way + sign(foot) * turn, pitch, down)(1, 0, 0), [x, y] = view(way, pitch, down)(1, 0, 0);
+  const long = Math.hypot(line.heel.x - line.toe.x, line.heel.y - line.toe.y), k = long * Math.min(1.4, Math.max(0.7, Math.hypot(x, y) / (Math.hypot(...now) || 1))) / (Math.hypot(x, y) || 1);
+  return { x: line.toe.x - x * k, y: line.toe.y + y * k };
+}

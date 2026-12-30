@@ -1,8 +1,6 @@
-// Small drawing helpers shared by the example, the player, the breakdown video and the saved picture:
-// a line that draws itself, an arrow, and a short label with its score.
-import { tint } from './spectrum.js';
-
-export const SIGN = '"Funnel Display", system-ui, sans-serif', TEXT = '"Funnel Sans", system-ui, sans-serif', CLIP = '"TikTok Sans", system-ui, sans-serif';
+// Small drawing helpers shared by the example, the player, the breakdown video and the saved picture: thin lines that draw
+// themselves, the area between them, and plain captions.
+export const FONT = '"TikTok Sans", system-ui, sans-serif'; // the one font of the whole site
 
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const mix = (a, b, t) => a + (b - a) * t;
@@ -16,68 +14,64 @@ export function wrap(g, text, max) {
   for (const w of text.split(' ')) { const next = line ? `${line} ${w}` : w; if (line && g.measureText(next).width > max) { out.push(line); line = w; } else line = next; }
   return [...out, line];
 }
+// The same number of lines, but about equally long, so no single word is left alone on the last one.
+export function wrapEven(g, text, max) { const n = wrap(g, text, max).length; let w = max; while (w > max * 0.4 && wrap(g, text, w * 0.96).length === n) w *= 0.96; return wrap(g, text, w); }
 
-// Draws the first `t` of a line, with a dark edge so it reads on any ground.
+// Draws the first `t` of a thin line, with a soft shadow so it reads on any ground. A line on the floor gets thinner as it
+// runs away from the camera: `k` is how much smaller things look at each of its points.
 export function stroke(g, pts, color, w, t = 1, dash = null) {
   if (t <= 0) return;
   const len = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y)); let left = len.reduce((a, b) => a + b, 0) * t;
   const cut = [pts[0]];
-  for (let i = 0; i < len.length && left > 0; i++) { const k = Math.min(1, left / (len[i] || 1)); cut.push({ x: mix(pts[i].x, pts[i + 1].x, k), y: mix(pts[i].y, pts[i + 1].y, k) }); left -= len[i]; }
-  g.save(); g.lineCap = g.lineJoin = 'round';
-  const run = (c, lw) => { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); cut.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke(); };
-  if (dash) { g.setLineDash(dash.map(d => d * w)); run(color, w); } else { run('rgb(0 0 0 / .6)', w * 1.8); run(color, w); }
+  for (let i = 0; i < len.length && left > 0; i++) { const k = Math.min(1, left / (len[i] || 1)); cut.push({ x: mix(pts[i].x, pts[i + 1].x, k), y: mix(pts[i].y, pts[i + 1].y, k), k: mix(pts[i].k ?? 1, pts[i + 1].k ?? 1, k) }); left -= len[i]; }
+  g.save(); g.shadowColor = 'rgb(0 0 0 / .6)'; g.shadowBlur = w * 1.5; g.beginPath();
+  if (cut.length === 2 && cut[0].k !== undefined && !dash) {
+    const [a, b] = cut, d = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / d * w / 2, ny = (b.x - a.x) / d * w / 2;
+    for (const [p, s] of [[a, 1], [b, 1], [b, -1], [a, -1]]) g.lineTo(p.x + nx * p.k * s, p.y + ny * p.k * s);
+    g.fillStyle = color; g.fill();
+  } else { if (dash) g.setLineDash(dash.map(d => d * w)); g.strokeStyle = color; g.lineWidth = w; g.lineJoin = 'miter'; for (const p of cut) g.lineTo(p.x, p.y); g.stroke(); }
   g.restore();
 }
-
-// A curved arrow from the label to the body part.
-export function arrow(g, a, b, w, t, color = '#fff') {
-  if (t <= 0) return;
-  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), bend = 0.2 * (dx < 0 ? -1 : 1), c = { x: (a.x + b.x) / 2 + dy * bend, y: (a.y + b.y) / 2 - dx * bend };
-  const at = k => ({ x: (1 - k) ** 2 * a.x + 2 * k * (1 - k) * c.x + k * k * b.x, y: (1 - k) ** 2 * a.y + 2 * k * (1 - k) * c.y + k * k * b.y });
-  const pts = Array.from({ length: 25 }, (_, i) => at(i / 24 * t)), tip = pts[24], back = at(Math.max(0, t - 0.12)), dir = Math.atan2(tip.y - back.y, tip.x - back.x), s = Math.min(w * 4, len * 0.4);
-  const head = [-0.55, 0.55].map(q => ({ x: tip.x - Math.cos(dir + q) * s, y: tip.y - Math.sin(dir + q) * s }));
-  g.save(); g.lineCap = g.lineJoin = 'round';
-  for (const [col, lw] of [['rgb(0 0 0 / .6)', w * 1.9], [color, w]]) {
-    g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
-    g.moveTo(head[0].x, head[0].y); g.lineTo(tip.x, tip.y); g.lineTo(head[1].x, head[1].y); g.stroke();
-  }
-  g.restore();
+// Everything there is to draw for one reading: the white line, then the real one, then the area between them.
+// `on` turns video coordinates into the canvas's. With a cutout of the legs, a drawing on the floor runs behind them, though
+// its lines stay a little visible.
+const layer = document.createElement('canvas'), lg = layer.getContext('2d');
+export function marks(g, m, on, color, w, t = 1, cut = null) {
+  const put = a => a.map(p => ({ ...on(p), k: p.k })), full = part(t, 0.55, 1), { width, height } = g.canvas;
+  const behind = (hide, draw) => {
+    if (!m.flat || !cut) return draw(g);
+    if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
+    lg.globalCompositeOperation = 'source-over'; lg.globalAlpha = 1; lg.clearRect(0, 0, width, height); draw(lg);
+    lg.globalCompositeOperation = 'destination-out'; lg.globalAlpha = hide;
+    if (cut.img) { const a = on(cut), b = on({ x: cut.x + cut.size, y: cut.y + cut.size }); lg.drawImage(cut.img, a.x, a.y, b.x - a.x, b.y - a.y); }
+    else { lg.lineCap = lg.lineJoin = 'round'; const o = on({ x: 0, y: 0 }).x, one = on({ x: 1, y: 0 }).x - o; for (const { line, wide } of cut.legs) { lg.lineWidth = wide * one; lg.beginPath(); for (const p of line.map(on)) lg.lineTo(p.x, p.y); lg.stroke(); } }
+    g.drawImage(layer, 0, 0);
+  };
+  if (m.area && full > 0) behind(0.6, q => { q.save(); q.globalAlpha *= 0.42 * full; q.fillStyle = color; q.beginPath(); for (const p of put(m.area)) q.lineTo(p.x, p.y); q.fill(); q.restore(); });
+  behind(0.3, q => { if (m.ref) stroke(q, put(m.ref), '#fff', w * 0.8, part(t, 0, 0.55)); stroke(q, put(m.line), color, w, part(t, 0.25, 0.8)); });
 }
 
-// Works out a label's size and lines first, so it can be placed before it is drawn.
-// `u` is the unit everything scales from: the size of the title.
-export function measureLabel(g, { title, text }, u, maxW, font = TEXT) {
-  const chip = u * 3.1, room = maxW - chip - u * 1.1;
-  g.font = `700 ${u}px ${font}`; const tw = g.measureText(title).width;
-  g.font = `500 ${u * 0.82}px ${font}`; const lines = wrap(g, text, room), w = Math.max(tw, ...lines.map(l => g.measureText(l).width)) + chip + u * 1.1;
-  return { w, h: u * (1.95 + lines.length * 1.1), chip, lines, font };
+// Text on the video looks like a caption: plain white letters with a soft shadow, no box.
+export function words(g, text, x, y, px, weight, color = '#fff') {
+  // Small text is drawn from the font's caption size and scaled down: at its own size it would be spaced for reading.
+  const s = Math.min(1, px / 34); g.save(); g.translate(x, y); g.scale(s, s); g.font = `${weight} ${px / s}px ${FONT}`; g.textBaseline = 'alphabetic'; g.shadowColor = 'rgb(0 0 0 / .7)'; g.shadowBlur = px * 0.35; g.shadowOffsetY = px * 0.04; g.fillStyle = color; g.fillText(text, 0, 0); g.restore();
 }
-export function label(g, info, m, x, y, u, t) {
-  if (t <= 0) return;
-  g.save(); g.globalAlpha *= clamp(t * 2);
-  const k = mix(0.9, 1, ease(t)); g.translate(x + m.w / 2, y + m.h / 2); g.scale(k, k); g.translate(-m.w / 2, -m.h / 2);
-  g.shadowColor = 'rgb(0 0 0 / .5)'; g.shadowBlur = u * 0.9; g.shadowOffsetY = u * 0.3; box(g, 0, 0, m.w, m.h, u * 0.7, 'rgb(12 12 14 / .93)'); g.shadowColor = 'transparent';
-  g.textBaseline = 'alphabetic'; g.textAlign = 'center'; g.fillStyle = tint(info.score); g.font = `800 ${u * 1.5}px ${m.font}`; g.fillText(info.score.toFixed(1), m.chip / 2, m.h / 2 + u * 0.53);
-  g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `700 ${u}px ${m.font}`; g.fillText(info.title, m.chip, u * 1.42);
-  g.fillStyle = '#d2d2d7'; g.font = `500 ${u * 0.82}px ${m.font}`; m.lines.forEach((l, i) => g.fillText(l, m.chip, u * (2.55 + i * 1.1)));
-  g.restore();
+// The size of the angle, at the open end of the area. Where that is out of `room`, it goes beside the line instead.
+export function degrees(g, m, on, text, px, t, room, stay) {
+  if (t < 0.6 || !m.tag || !text) return;
+  const [a, b] = [m.line[0], m.line.at(-1)].map(on), out = on(m.ref.at(-1)), d = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / d, ny = (b.x - a.x) / d, away = (out.x - a.x) * nx + (out.y - a.y) * ny > 0 ? -1 : 1;
+  const beside = k => ({ x: mix(a.x, b.x, k) + nx * away * px * 1.5, y: mix(a.y, b.y, k) + ny * away * px * 1.1 }), half = px * 1.1, fits = p => p.x > room.x + half && p.x < room.r - half && p.y > room.y + px * 0.7 && p.y < room.b - px * 0.7;
+  const spots = [on(m.tag), ...[0.9, 0.7, 0.5, 0.3, 0.1].map(beside)], pick = stay?.spot ?? Math.max(0, spots.findIndex(fits)), p = spots[pick]; if (stay) stay.spot = pick; // in a video it keeps to the side it started on
+  g.save(); g.globalAlpha *= part(t, 0.6, 1); g.textAlign = 'center'; words(g, text, clamp(p.x, room.x + half, room.r - half), clamp(p.y, room.y + px * 0.7, room.b - px * 0.7) + px * 0.36, px, 700); g.restore();
 }
-
-// Both feet seen from straight above, on a round plate as wide as `size`. The walk always goes up, whatever way it goes in the video.
-// `feet` is { L, R }: { v: degrees outward, color, on: whether this is the foot being explained }.
-const SOLE = [[0, -0.27], [0.10, -0.24], [0.125, -0.12], [0.10, 0.06], [0.13, 0.26], [0.165, 0.45], [0.13, 0.62], [0.04, 0.71], [-0.05, 0.70], [-0.12, 0.58], [-0.135, 0.40], [-0.105, 0.20], [-0.09, 0.04], [-0.115, -0.12], [-0.10, -0.24]];
-export function fromAbove(g, feet, x, y, size, t) {
+// A title with its score and a short reason under it, centred. It is measured first, so it can be placed before it is drawn.
+export function measureCaption(g, { title, text, score }, u, maxW) {
+  g.font = `600 ${u * 0.8}px ${FONT}`; const lines = wrapEven(g, text, maxW); let w = Math.max(...lines.map(l => g.measureText(l).width));
+  g.font = `700 ${u}px ${FONT}`; const head = g.measureText(title).width, gap = u * 0.35, n = g.measureText(score.toFixed(1)).width; w = Math.max(w, head + gap + n);
+  return { w, h: u * (1 + lines.length * 1.05), lines, head, gap, full: head + gap + n };
+}
+export function caption(g, { title, score }, m, x, y, u, color, t) {
   if (t <= 0) return;
-  const r = size / 2, k = size * 0.44; g.save(); g.globalAlpha *= clamp(t * 1.6); g.translate(x + r, y + r);
-  g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = 'rgb(10 10 12 / .86)'; g.fill(); g.lineWidth = size / 110; g.strokeStyle = 'rgb(255 255 255 / .22)'; g.stroke();
-  for (const f of ['L', 'R']) {
-    const q = feet[f]; if (!q) continue; const s = f === 'R' ? 1 : -1, a = (s * q.v * ease(t)) * Math.PI / 180;
-    g.save(); g.translate(s * size * 0.17, size * 0.12);
-    g.setLineDash([size / 60, size / 45]); g.lineCap = 'round'; g.lineWidth = size / 90; g.strokeStyle = 'rgb(255 255 255 / .85)'; g.beginPath(); g.moveTo(0, k * 0.27); g.lineTo(0, -k * 0.98); g.stroke(); g.setLineDash([]);
-    g.rotate(a); g.scale(s, 1); g.beginPath(); // the outer edge of the sole is on the right for a right foot
-    SOLE.forEach(([u, v], i) => { const [nu, nv] = SOLE[(i + 1) % SOLE.length], mx = (u + nu) / 2 * k, my = -(v + nv) / 2 * k; i ? g.quadraticCurveTo(u * k, -v * k, mx, my) : g.moveTo(mx, my); });
-    const [u, v] = SOLE[0], [nu, nv] = SOLE[1]; g.quadraticCurveTo(u * k, -v * k, (u + nu) / 2 * k, -(v + nv) / 2 * k);
-    g.fillStyle = q.color; g.globalAlpha *= q.on ? 0.95 : 0.32; g.fill(); g.restore();
-  }
-  g.fillStyle = '#d2d2d7'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${size * 0.085}px ${TEXT}`; g.fillText('From above', 0, r * 0.76); g.restore();
+  g.save(); g.globalAlpha *= clamp(t * 1.5); g.textAlign = 'left'; const from = x - m.full / 2; words(g, title, from, y + u * 0.82, u, 700); words(g, score.toFixed(1), from + m.head + m.gap, y + u * 0.82, u, 700, color);
+  g.textAlign = 'center'; m.lines.forEach((l, i) => words(g, l, x, y + u * (1.85 + i * 1.05), u * 0.8, 600)); g.restore();
 }
