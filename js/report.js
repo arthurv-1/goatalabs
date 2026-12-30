@@ -6,7 +6,7 @@ import { tint, bar, place } from './spectrum.js';
 import { stroke } from './callout.js';
 import { shape, example, worst, perStep } from './guides.js';
 import { S } from './state.js';
-import { saveCard } from './card.js';
+import { saveCard, saveFile, hasSheet } from './card.js';
 import { makeMovie } from './movie.js';
 
 let player = null;
@@ -141,13 +141,16 @@ function movieState(state, text = '') {
   const busy = state === 'busy', ready = state === 'ready' || state === 'stale';
   $('movieBar').hidden = $('movieStop').hidden = !busy; $('movieView').hidden = $('movieSave').hidden = !ready; $('movieMake').hidden = busy || state === 'ready';
   $('movieMake').textContent = state === 'stale' ? 'Make it again' : 'Make the video'; $('movieMake').className = `btn${state === 'stale' ? '' : ' main'}`;
-  $('movieShare').hidden = !ready || !made?.file || !navigator.canShare?.({ files: [made.file] }) || !matchMedia('(pointer: coarse)').matches;
+  const sheet = ready && !!made?.file && hasSheet(made.file); $('movieSave').textContent = sheet ? 'Save or share' : 'Download';
+  $('movieShare').hidden = sheet || !ready || !made?.file || !navigator.canShare?.({ files: [made.file] }) || !matchMedia('(pointer: coarse)').matches;
   $('movieText').textContent = MOVIE; $('movieSaid').textContent = text;
 }
 export const stopMovie = () => making?.abort();
 function resetMovie() { making?.abort(); if (made) { $('movieView').removeAttribute('src'); URL.revokeObjectURL(made.url); made = null; } movieState('idle'); }
 function staleMovie() { if (making) making.abort(); if (made) movieState('stale', 'You changed something after making this video, so its scores are out of date.'); }
 $('movieStop').addEventListener('click', () => making?.abort());
+// On an iPhone the button opens the share sheet, because a download would end up in Files.
+$('movieSave').addEventListener('click', e => { if (made?.file && hasSheet(made.file)) { e.preventDefault(); saveFile(made.file).catch(console.error); } });
 $('movieShare').addEventListener('click', () => navigator.share({ files: [made.file] }).catch(() => {}));
 $('movieMake').addEventListener('click', async () => {
   const A = S.A, mine = making = new AbortController(), began = performance.now(); let told = -1;
@@ -161,7 +164,8 @@ $('movieMake').addEventListener('click', async () => {
     if (made) URL.revokeObjectURL(made.url);
     made = { url: URL.createObjectURL(blob), file: new File([blob], 'goatalabs-breakdown.mp4', { type: 'video/mp4' }) };
     $('movieView').src = $('movieSave').href = made.url; making = null;
-    movieState('ready', `Ready. ${Math.max(1, Math.round(blob.size / 1e6))} MB, MP4.`); $('movieSave').focus({ preventScroll: true });
+    const size = `Ready. ${Math.max(1, Math.round(blob.size / 1e6))} MB`;
+    movieState('ready', hasSheet(made.file) ? `${size}. In the menu that opens, tap Save Video to put it in your camera roll.` : `${size}, MP4.`); $('movieSave').focus({ preventScroll: true });
   } catch (err) {
     if (making === mine) making = null; if (S.A !== A) return;
     const stopped = err.code === 'cancelled'; if (!stopped) console.error(err);

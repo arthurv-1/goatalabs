@@ -37,12 +37,18 @@ export async function saveCard(shotFor) {
   y += 54; { const w = text('Score your own walk', PAD, y, 40, 600, '#fff'); text(SITE, PAD + w + 20, y, 34, 500, '#d2d2d7', TEXT); }
   y += 76; for (const l of small) { text(l, PAD, y, 26, 400, '#a3a3ab', TEXT); y += 38; }
 
-  const blob = await new Promise(done => c.toBlob(done, 'image/png')), name = 'goatalabs-result.png', file = new File([blob], name, { type: 'image/png' });
-  // An iPhone puts downloads in Files, where nobody looks. Its share sheet can save to Photos or send the picture on.
-  if (/^Apple/.test(navigator.vendor) && matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return true; } catch (err) { if (err.name === 'AbortError') return false; }
+  const blob = await new Promise(done => c.toBlob(done, 'image/png'));
+  return saveFile(new File([blob], 'goatalabs-result.png', { type: 'image/png' }));
+}
+
+// An iPhone puts downloads in Files, where nobody looks. Its share sheet can save to Photos or send the file on.
+export const hasSheet = file => /^Apple/.test(navigator.vendor) && matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [file] });
+// Says whether it was saved. Closing the sheet, or tapping again while it is still opening, saves nothing.
+export async function saveFile(file) {
+  if (hasSheet(file)) {
+    try { await navigator.share({ files: [file] }); return true; } catch (err) { if (['AbortError', 'InvalidStateError'].includes(err.name)) return false; }
   }
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   return true;
 }
