@@ -35,7 +35,7 @@ export function scoreOf(trait, value) {
 }
 export const band = score => !Number.isFinite(score) ? 'unknown' : score >= BANDS.goata ? 'goata' : score < BANDS.woata ? 'woata' : 'mixed';
 // The label for the whole walk always picks a side.
-const label = score => band(score) !== 'mixed' ? band(score) : score >= BANDS.middle ? 'nearGoata' : 'nearWoata';
+export const labelOf = score => band(score) !== 'mixed' ? band(score) : score >= BANDS.middle ? 'nearGoata' : 'nearWoata';
 const grade = (trait, v) => band(scoreOf(trait, v));
 const deg = r => r * 180 / Math.PI;
 const spread = a => { const m = median(a); return median(a.map(x => Math.abs(x - m))); };
@@ -69,13 +69,15 @@ export const METHOD = {
     'The label comes from the overall score: 6.5 and up is certified GOATA, 5.5 to 6.4 leans GOATA, 4.5 to 5.4 leans WOATA, and below 4.5 is certified WOATA.',
     'The scale flattens towards both ends. An 8 is already extremely good, and nobody gets a true 10 or a true 1.',
     'Every bar runs from 1 on the left to 10 on the right. The soft red ends are the rare extremes, so far right is rare and very good. The colour of the number says how good it is, from red to green.',
-    'The overall score is the average of every trait, and it alone decides the label. Foot direction and heel flick count four times and knee direction twice, because the slides back them best and the camera sees them best. Chest over foot counts once. When only one foot could be read, that trait counts half as much.',
-    'A label needs a clear look at the feet, on at least 2 steps each. If one foot stays hidden or cut off, the other one needs 3 steps and most other parts have to be clear too, and the result is called rough.',
+    'The overall score is the average of every trait, and it alone decides the label. Foot direction and heel flick count four times and knee direction twice, because the slides back them best and the camera sees them best. Chest over foot counts once.',
+    'A trait that couldn\'t be seen counts half as much and as the exact middle, so a few good parts can\'t make a strong score on their own. When only one foot could be read, that goes for the other half of the trait.',
+    'A score needs a clear look at foot direction or heel flick. To be certified GOATA, both have to be seen.',
+    'Every clear step counts, from anywhere in the clip. The more the steps disagree, the closer that trait gets to the middle, because then a strong score would be a guess. A foot seen on only 1 step counts half.',
     'The person can walk in any direction: away from the camera, towards it, across the picture or at a slant, walking or running. The direction comes from where the feet land, step by step. Quick turns are left out, and the result says how much was used.',
     'Foot direction is the angle between the shoe and the way the person is really going, as if you looked straight down on them. A 3D shoe is laid over the real one in the pictures where it is flat on the ground, and the height of the camera is worked out too. So nobody loses points for walking at a slant. Heel flick is measured the same way, with the shoe hanging in the air.',
     'From the side only foot direction can be scored. A knee caving in or a heel whipping in moves straight towards the camera there, so it can\'t be seen. From the front, from behind and at a small slant every part counts.',
     '"Borderline" means the result is close enough to a cutoff that normal step-to-step change could tip it.',
-    '"Can\'t tell" means the body part was hidden, cut off or behind a caption, there was only one clear step, the steps varied so much that they covered both GOATA and WOATA, or the camera was too far to the side to see that part.',
+    '"Can\'t tell" means the body part was hidden, cut off or behind a caption the whole time, the steps were so far apart that they say nothing, or the camera was too far to the side to see that part.',
     'A foot that points outward also makes the sole look tilted as it lifts, so foot direction and heel flick often go together.',
     'Ankle collapse, where the ankle rolls inward under your weight, matters in GOATA too. It is left out because even a big collapse moves the ankle by only a couple of pixels in a normal video, and loose shoes and shadows move the outline far more than that.',
     'If a line sits wrong on a foot, open that part, pick the step and fix the line.',
@@ -116,11 +118,12 @@ export function measure({ P, S, size, step, landings, way, from }, feet, H, cove
     if (c.length > 1 && Math.abs(median(c.map(x => x.v))) < 10 / square) add(l, k, 'knee', 'load', c);
   });
 
-  // How the foot hangs just after it lifts comes from air.js. A foot that is nearly level says nothing about its heel.
-  if (square >= SEEN.flick) [{ i: landings[0].i - step, foot: landings[0].foot === 'L' ? 'R' : 'L' }, ...landings].forEach((l, k) => {
-    const c = frames(l, ...FLICK).map(i => ({ i, ...feet[i]?.[l.foot]?.air })).filter(x => x.fit > 0.7 && x.pitch > 32 && [x.line.heel, x.line.toe].every(p => shows(during(cover, x.i + from), p, 0.03 * size[x.i])));
-    if (c.length > 1) { add(l, k - 1, 'flick', 'flick', c); const r = readings.at(-1), { line, pitch, down } = c.find(x => x.i === r.frame); Object.assign(r, { line, pitch, down }); }
-  });
+  // How the foot hangs just after it lifts comes from air.js. A foot that is nearly level says nothing about its heel. One
+  // picture alone is often off, so a step needs two, unless a foot has no better step in the whole clip.
+  if (square >= SEEN.flick) {
+    const lifts = [{ i: landings[0].i - step, foot: landings[0].foot === 'L' ? 'R' : 'L' }, ...landings].map((l, k) => ({ l, k, c: frames(l, ...FLICK).map(i => ({ i, ...feet[i]?.[l.foot]?.air })).filter(x => x.fit > 0.7 && x.pitch > 32 && [x.line.heel, x.line.toe].every(p => shows(during(cover, x.i + from), p, 0.03 * size[x.i]))) }));
+    for (const { l, k, c } of lifts) if (c.length) { add(l, k - 1, 'flick', 'flick', c, { lone: c.length < 2 }); const r = readings.at(-1), { line, pitch, down } = c.find(x => x.i === r.frame); Object.assign(r, { line, pitch, down }); }
+  }
 
   // The camera drifts and tilts during a walk, so each step's chest is compared with the steps right before and after it.
   if (square >= SEEN.trunk) {
@@ -133,11 +136,14 @@ export function measure({ P, S, size, step, landings, way, from }, feet, H, cove
   }
   return readings;
 }
+// Drops the steps seen in only one picture wherever the same foot has a better one.
+export const settle = readings => readings.filter(r => !r.lone || !readings.some(q => q.trait === r.trait && q.foot === r.foot && !q.lone));
 export const FLICK = [1.2, 1.6]; // when a heel flicks up, in steps after the foot landed
 
 // Seen from an angle, the forward swing of a leg leaks into the picture, the same way for both legs. It cancels in the average
 // of left and right, so the difference between them is trusted less the further the camera is to the side.
-export function balance(readings, way) {
+export function balance(all, way) {
+  const readings = settle(all);
   const lean = way.pairs.map(p => Math.abs(Math.sin(p.deg * Math.PI / 180))), avg = p => lean.reduce((a, x) => a + x ** p, 0) / lean.length, s = avg(1);
   const keep = { foot: 1 / (1 + 2 * (9 * avg(4)) ** 2 / 100), knee: 1 / (1 + (s / 0.3) ** 2), flick: 1 / (1 + (s / 0.4) ** 2) }, tilt = { to: v => Math.tan(v * Math.PI / 180), from: v => deg(Math.atan(v)) }, as = t => t === 'flick' ? tilt : { to: v => v, from: v => v };
   return readings.filter(r => {
@@ -160,41 +166,51 @@ export function footReading({ foot, k }, { v, n, score, off: unsure, fits }) {
 const off = (p, a, b) => { const x = b.x - a.x, y = b.y - a.y, t = Math.min(1, Math.max(0, ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1))); return Math.hypot(p.x - a.x - x * t, p.y - a.y - y * t); };
 const closest = (a, m) => a.reduce((p, q) => Math.abs(q.v - m) < Math.abs(p.v - m) ? q : p).i;
 
-// One result per trait (and side, where left and right can be told apart).
+// How much one person's steps usually differ, and how far off the middle of them may be before it says nothing at all.
+const VARY = { foot: 4, flick: 5, knee: 1, trunk: 1.2 }, LOST = { foot: 13, flick: 16, knee: 4, trunk: 5 };
+// The average score over everything the true value could be, a normal curve `off` wide. Steps that agree keep their score.
+// The more they disagree, the closer it gets to the middle, because then a strong score would be a guess.
+const CURVE = [[-2.4, 0.03], [-1.6, 0.11], [-0.8, 0.22], [0, 0.28], [0.8, 0.22], [1.6, 0.11], [2.4, 0.03]];
+const fairScore = (trait, v, off) => off < 0.01 ? scoreOf(trait, v) : tenth(CURVE.reduce((a, [x, w]) => a + w * scoreOf(trait, v + x * off), 0));
+
+// One result per trait (and side, where left and right can be told apart). Every clear step counts, from anywhere in the clip.
 export function summarise(readings) {
-  const sides = {}, rank = { goata: 0, mixed: 1, woata: 2 };
+  const sides = {};
   for (const t of TRAITS) for (const f of t.both ? ['B'] : ['L', 'R']) {
     const own = readings.filter(r => r.trait === t.id && (f === 'B' || r.foot === f)), limit = LIMITS[t.id];
-    const steps = [...new Set(own.map(r => r.step))], per = steps.map(s => median(own.filter(r => r.step === s).map(r => r.v)));
-    const v = median(per), wobble = per.length > 1 ? 1.48 * spread(per) : 0, about = d => [grade(t.id, v - d), grade(t.id, v + d)];
-    let g = grade(t.id, v), reason = '';
-    if (!per.length) reason = 'none';
-    // The chest swings between the two feet, so it takes 2 steps on each of them, from anywhere in the clip.
-    else if (per.length < 2 || t.both && ['L', 'R'].some(x => new Set(own.filter(r => r.foot === x).map(r => r.step)).size < 2)) reason = 'thin';
-    // If normal step-to-step change spans good and bad, there is no honest answer.
-    else if (wobble > 2 * limit.slack && Math.abs(rank[about(wobble)[0]] - rank[about(wobble)[1]]) > 1) reason = 'wobble';
-    if (reason) g = 'unknown';
-    const near = !reason && about(Math.max(limit.slack, wobble / Math.sqrt(per.length))).some(x => x !== g);
-    sides[t.id + f] = { trait: t.id, foot: f, v, wobble, min: Math.min(...per), max: Math.max(...per), near, grade: g, score: reason ? NaN : scoreOf(t.id, v), reason, steps: per.length, readings: own };
+    const steps = [...new Set(own.map(r => r.step))], per = steps.map(s => median(own.filter(r => r.step === s).map(r => r.v))), n = per.length;
+    const v = median(per), wobble = n > 1 ? 1.48 * spread(per) : 0;
+    // How far the middle of these steps may be from the truth. A few steps can agree by luck, so what is usual counts too.
+    const off = 1.25 * Math.sqrt((3 * VARY[t.id] ** 2 + (n - 1) * wobble ** 2) / (n + 2) / n);
+    // The chest swings between the two feet, so one step can't show it.
+    const reason = !n ? 'none' : t.both && n < 2 ? 'thin' : off > LOST[t.id] ? 'wobble' : '';
+    const score = reason ? NaN : fairScore(t.id, v, Math.sqrt(Math.max(0, off ** 2 - limit.slack ** 2))), g = band(score);
+    const near = !reason && [v - off, v + off].some(x => grade(t.id, x) !== g);
+    sides[t.id + f] = { trait: t.id, foot: f, v, wobble, off, min: Math.min(...per), max: Math.max(...per), near, rough: !reason && (n < 2 || off > 1.6 * limit.slack), grade: g, score, reason, steps: n, readings: own };
   }
   return sides;
 }
 
-// One score per trait: the average of left and right, or of whichever could be read.
+// One score per trait: the average of left and right, or of whichever could be read. One seen on a single step counts half.
+const trust = s => Number.isFinite(s.score) ? s.steps === 1 ? 0.5 : 1 : 0;
+const both = (sides, t) => (t.both ? ['B'] : ['L', 'R']).map(f => sides[t.id + f]);
 export function traitScore(sides, t) {
-  const own = (t.both ? ['B'] : ['L', 'R']).map(f => sides[t.id + f]).filter(s => Number.isFinite(s.score));
-  return own.length ? tenth(own.reduce((a, s) => a + s.score, 0) / own.length) : NaN;
+  const own = both(sides, t).filter(trust), all = own.reduce((a, s) => a + trust(s), 0);
+  return own.length ? tenth(own.reduce((a, s) => a + s.score * trust(s), 0) / all) : NaN;
 }
 
-// The overall score decides the label. GOATA cares about the feet most, so at least one of them has to be clear. If the other
-// one couldn't be seen, or only on one step, the rest has to be there and the result is called rough. From the side the feet are all there is.
-const READ = ['', 'wobble'];
+// The overall score decides the label. It is the average of all the parts. A part that couldn't be seen counts half as much
+// and as the exact middle, so a few good parts can't make a strong score alone. GOATA cares about the feet most, so without
+// any look at them there is no score, and a certified GOATA has to show both a straight foot and a good heel flick.
+const MAIN = ['foot', 'flick'], ALMOST = BANDS.goata - 0.1;
 export function verdict(sides) {
-  const good = Object.values(sides).filter(s => Number.isFinite(s.score)), feet = [sides.footL, sides.footR], missing = feet.filter(s => !READ.includes(s.reason)).map(s => s.foot);
-  const clear = feet.some(s => Number.isFinite(s.score)), all = feet.every(s => Number.isFinite(s.score)), only = missing.length === 1 ? feet.find(s => s.foot !== missing[0]) : null;
-  if (missing.length > 1 || !clear || good.length < 3 && !all || only && (only.steps < (sides['foot' + missing[0]].reason === 'thin' ? 2 : 3) || good.length < 4)) return { n: good.length, missing, clear, score: NaN, id: 'unknown' };
-  const parts = TRAITS.map(t => ({ w: t.weight, s: traitScore(sides, t) })).filter(p => Number.isFinite(p.s)), score = tenth(parts.reduce((a, p) => a + p.s * p.w, 0) / parts.reduce((a, p) => a + p.w, 0));
-  return { n: good.length, missing, clear, score, id: label(score) };
+  const good = Object.values(sides).filter(s => Number.isFinite(s.score)), missing = ['L', 'R'].filter(f => !trust(sides['foot' + f]));
+  const parts = TRAITS.map(t => { const own = both(sides, t), seen = own.reduce((a, s) => a + trust(s), 0) / own.length; return { id: t.id, seen, s: traitScore(sides, t), w: t.weight }; }), feet = parts.filter(p => MAIN.includes(p.id));
+  const clear = feet.some(p => p.seen >= 0.5), hidden = parts.filter(p => !p.seen).map(p => p.id);
+  if (!clear) return { n: good.length, missing, hidden, clear, score: NaN, id: 'unknown' };
+  let sum = 0, all = 0; for (const { seen, s, w } of parts) { const gone = 0.5 * (1 - seen) * w; if (seen) { sum += seen * w * s; all += seen * w; } sum += gone * BANDS.middle; all += gone; }
+  const plain = tenth(sum / all), held = plain > ALMOST && feet.some(p => p.seen < 0.5), score = held ? ALMOST : plain;
+  return { n: good.length, missing, hidden, held, rough: feet.some(p => p.seen < 1) || good.some(s => MAIN.includes(s.trait) && s.rough), clear, score, id: labelOf(score) };
 }
 
 // Used when someone moves a foot line to correct it.

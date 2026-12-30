@@ -10,7 +10,7 @@ import { hang, forget as forgetAir } from './air.js';
 import { findPhases } from './gait.js';
 import { watchCover, during } from './cover.js';
 import { watchButton } from './button.js';
-import { measure, footReading, balance, SEEN, FLICK } from './score.js';
+import { measure, footReading, balance, settle, SEEN, FLICK } from './score.js';
 import { CantRead, stopIf } from './errors.js';
 
 const FLAT = [0.2, 0.74]; // a foot lies flat on the ground during this part of its step, in steps after it landed
@@ -102,7 +102,7 @@ export async function analyze(url, onProgress, signal, video) {
     for (const f of ['L', 'R']) legs[f].splice(p.from, p.n, ...p.legs[f]);
   }
   forget(); forgetAir();
-  if (!readings.some(r => r.trait === 'foot')) throw new CantRead('feet');
+  if (!readings.some(r => r.trait === 'foot' || r.trait === 'flick')) throw new CantRead('feet');
 
   const part = i => parts.reduce((a, p) => { const d = q => Math.max(q.from - i, i - q.to, 0); return d(p) < d(a) ? p : a; });
   const heading = { at: i => { const p = part(i); return p.way.at(i - p.from); }, pairs: parts.flatMap(p => p.way.pairs.map(q => ({ i: q.i + p.from, deg: q.deg }))), views: parts.map(p => ({ deg: p.way.deg, cam: p.way.cam.at, steps: p.landings.length })) };
@@ -111,5 +111,5 @@ export async function analyze(url, onProgress, signal, video) {
   const used = { whole, why, runs: parts.map(({ from, to }) => ({ from, to })), seconds: parts.reduce((a, p) => a + p.n, 0) / fps, steps: parts.reduce((a, p) => a + p.landings.length, 0) };
   // The picture without its black bars, unless that leaves next to nothing, as in a very dark video.
   const { x, y, r, b } = cover.view, inner = r - x > 0.25 * track.W && b - y > 0.25 * track.H ? { x, y, r, b } : { x: 0, y: 0, r: track.W, b: track.H };
-  return { ...track, inner, url, video, legs, segs, feet, heading, readings, pace, slowed, used, squash: i => Math.max(0.1, Math.sin(rad(part(i).way.cam.at))), shoe: { long: shoe.long, slim: shoe.slim, tall: shoe.tall, score: shoe.score } };
+  return { ...track, inner, url, video, legs, segs, feet, heading, readings: settle(readings), pace, slowed, used, squash: i => Math.max(0.1, Math.sin(rad(part(i).way.cam.at))), shoe: { long: shoe.long, slim: shoe.slim, tall: shoe.tall, score: shoe.score } };
 }

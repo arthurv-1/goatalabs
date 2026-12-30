@@ -59,21 +59,38 @@ const PARTS = {
   open: ['Opening the video', 0, 0], load: ['Downloading the tracker', 0, 0], speed: ['Checking how fast the walk plays', 0, 0.02],
   track: ['Following the body', 0.02, 0.36], refill: ['Finding the legs again', 0.36, 0.4], shoes: ['Outlining each foot', 0.4, 0.95], measure: ['Measuring each step', 0.95, 1],
 };
+// How long is left, from how fast the last few pictures went. The first ones are far slower, because the phone or computer is
+// still warming up, and now and then one hangs. The middle one of the recent times ignores both.
+export function clock() {
+  let last = null, pace = [], shown = NaN;
+  return {
+    next() { last = null; pace = []; },
+    // `share` is how much of this part is done, `more` how long everything after it takes, in times this part.
+    left(share, more, now = performance.now()) {
+      if (last && share > last.share) pace.push((now - last.now) / 1000 / (share - last.share));
+      last = { share, now }; if (pace.length > 24) pace.shift();
+      if (pace.length < 8) return shown;
+      const left = [...pace].sort((x, y) => x - y)[pace.length >> 1] * (1 - share + more);
+      return shown = Number.isFinite(shown) ? shown + (left - shown) * 0.15 : left;
+    },
+  };
+}
+export const inWords = left => !Number.isFinite(left) ? 'Warming up' : left > 100 ? `About ${Math.round(left / 60)} minutes left` : left > 50 ? 'About a minute left' : left > 12 ? `About ${Math.ceil(left / 10) * 10} seconds left` : 'A few seconds left';
 function waiting() {
-  let part = '', began = 0;
+  const time = clock(); let part = '', told = 0;
   $('bar').value = 0;
   const paint = (id, share, info) => {
     const [name, from, to] = PARTS[id];
-    if (id !== part) { part = id; began = performance.now(); $('stageName').textContent = name; $('stageNote').textContent = id === 'speed' ? 'This is a longer clip, so this takes a few extra seconds.' : ''; announce(name); }
+    if (id !== part) { part = id; time.next(); $('stageName').textContent = name; $('stageNote').textContent = id === 'speed' ? 'This is a longer clip, so this takes a few extra seconds.' : ''; announce(name); }
     const loading = id === 'load', all = loading ? share : from + (to - from) * share;
     $('bar').value = all; $('percent').textContent = `${Math.round(all * 100)}%`;
     document.title = loading || !all ? `${name} - goataLABS` : `${Math.round(all * 100)}% - goataLABS`;
     if (loading) {
       $('stageNote').textContent = info.saved ? 'Already on this device.' : `${Math.round(info.mb)} of ${Math.round(info.total)} MB. This only happens on your first visit.`;
-    } else if ((id === 'track' || id === 'shoes') && share > 0.04) {
+    } else if (id === 'track' || id === 'shoes') {
       // Outlining the feet takes a bit longer than following the body, so allow for it.
-      const spent = (performance.now() - began) / 1000, left = spent * (1 - share) / share + (id === 'track' ? spent / share * 1.4 : 0) + 2;
-      $('stageNote').textContent = `${left > 75 ? `About ${Math.round(left / 60)} minutes left` : left > 12 ? `About ${Math.ceil(left / 5) * 5} seconds left` : 'A few seconds left'}. Keep this tab open.`;
+      const left = time.left(share, id === 'track' ? 1.4 : 0) + 4, now = performance.now();
+      if (now - told > 1000) { told = now; $('stageNote').textContent = `${inWords(left)}. Keep this tab open.`; }
     }
   };
   paint('open', 0);

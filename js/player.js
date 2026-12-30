@@ -70,17 +70,19 @@ export function paint() {
   const s = $('scrub'); s.value = frame; s.style.setProperty('--p', last() ? frame / last() : 0); s.setAttribute('aria-valuetext', `${A.frames[frame].t.toFixed(1)} seconds`);
 }
 // The angle as it is on the ground: this step's foot, and the usual angle of the other one behind it.
+const plateSize = px => clamp(canvas.width * 0.24, 104 * px, 168 * px);
 function plate(r, px, t) {
-  const size = clamp(canvas.width * 0.24, 104 * px, 168 * px), other = r.foot === 'L' ? 'R' : 'L', s = S.A.sides['foot' + other], feet = { [r.foot]: { v: r.v, color: tint(r.score), on: true } };
+  const size = plateSize(px), other = r.foot === 'L' ? 'R' : 'L', s = S.A.sides['foot' + other], feet = { [r.foot]: { v: r.v, color: tint(r.score), on: true } };
   if (s.steps) feet[other] = { v: s.v, color: '#fff' };
   fromAbove(g, feet, 14 * px, 14 * px, size, t);
 }
 const right = pts => pts.reduce((a, b) => b.x > a.x ? b : a);
-// A few words right beside the line they explain, so nobody needs a legend.
+// A few words right beside the line they explain, so nobody needs a legend. They stay off the foot circle in the corner.
 function note(p, text, px, t, dx, dy, color = '#fff') {
   if (t < 0.5) return;
   g.save(); g.globalAlpha = (t - 0.5) * 2; g.font = `600 ${(dx ? 19 : 14) * px}px ${TEXT}`; g.textBaseline = 'middle';
-  const w = g.measureText(text).width + 22 * px, h = (dx ? 36 : 28) * px, x = clamp(dx ? p.x + dx : p.x - w / 2, 10 * px, canvas.width - w - 10 * px), y = clamp(p.y + dy - (dx ? h / 2 : h), 10 * px, canvas.height - h - 10 * px);
+  const w = g.measureText(text).width + 22 * px, h = (dx ? 36 : 28) * px; let x = clamp(dx ? p.x + dx : p.x - w / 2, 10 * px, canvas.width - w - 10 * px), y = clamp(p.y + dy - (dx ? h / 2 : h), 10 * px, canvas.height - h - 10 * px);
+  const edge = 20 * px + plateSize(px); if (S.pinned?.trait === 'foot' && x < edge && y < edge) { if (y > 70 * px) x = Math.min(edge, canvas.width - w - 10 * px); else y = edge; }
   box(g, x, y, w, h, h / 2, 'rgb(8 8 10 / .84)'); g.fillStyle = color; g.fillText(text, x + 11 * px, y + h / 2 + px); g.restore();
 }
 

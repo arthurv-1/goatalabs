@@ -3,7 +3,7 @@
 import { closeVideo, openVideo, seek } from './open.js';
 import { CantRead, stopIf } from './errors.js';
 import { TRAITS, traitScore } from './score.js';
-import { SIDE, LABEL, lower, out, explain } from './words.js';
+import { SIDE, SITE, LABEL, RIVAL, lower, out, explain, versus } from './words.js';
 import { tint, drawBar, place } from './spectrum.js';
 import { shape, live, example } from './guides.js';
 import { CLIP as FONT, clamp, mix, ease, glide, part, box, wrap, stroke, arrow, label, measureLabel } from './callout.js';
@@ -66,13 +66,15 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     };
 
     const pill = text => { g.font = `700 34px ${FONT}`; const w = g.measureText(text).width; box(g, 56, 132, w + 48, 64, 32, 'rgb(10 10 12 / .78)'); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(text, 80, 176); };
+    // Wherever the video ends up, people can see where it came from.
+    const mark = () => { g.save(); g.font = `600 25px ${FONT}`; const w = g.measureText(SITE).width + 40; box(g, W - 56 - w, 138, w, 52, 26, 'rgb(10 10 12 / .62)'); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(SITE, W - 36 - w, 173); g.restore(); };
     const fraction = A.srcFps > 45 ? '1/4 speed' : '1/3 speed';
 
     async function draw(f) {
       if ('end' in f) { g.setTransform(1, 0, 0, 1, 0, 0); outro(g, A, result, f.end); return; }
       if (!f.m) {
         const i = index(f.t), k = await picture(i, base(i));
-        const win = base(i); g.setTransform(1, 0, 0, 1, 0, 0); for (const t of ['foot', 'flick']) for (const l of live(A, t, i)) stroke(g, l.pts.map(p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k })), tint(l.score), 10); pill(f.fast ? 'Normal speed' : fraction); return;
+        const win = base(i); g.setTransform(1, 0, 0, 1, 0, 0); for (const t of ['foot', 'flick']) for (const l of live(A, t, i)) stroke(g, l.pts.map(p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k })), tint(l.score), 10); pill(f.fast ? 'Normal speed' : fraction); mark(); return;
       }
       const { m, h } = f, i = m.r.frame, a = base(i), b = focus(m), z = ease(h / 0.55) * (1 - glide((h - HOLD + 0.4) / 0.4)), win = { x: mix(a.x, b.x, z), y: mix(a.y, b.y, z), w: mix(a.w, b.w, z) };
       const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(m.aim), color = tint(m.r.score);
@@ -84,7 +86,7 @@ export async function makeMovie(A, result, { onProgress, signal }) {
       // Keep the label clear of the body part and of the buttons apps lay over the right and bottom edges.
       const size = measureLabel(g, info, TITLE, 880, FONT), above = aim.y > 860, x = clamp(aim.x - size.w * 0.6, 60, W - 100 - size.w), y = above ? Math.max(220, aim.y - 330 - size.h) : Math.min(1440 - size.h, aim.y + 330);
       const from = { x: x + size.w * (aim.x > x + size.w / 2 ? 0.36 : 0.64), y: above ? y + size.h + 20 : y - 20 }, d = Math.hypot(aim.x - from.x, aim.y - from.y) || 1, to = { x: aim.x - (aim.x - from.x) / d * 48, y: aim.y - (aim.y - from.y) / d * 48 };
-      arrow(g, from, to, 9, glide(part(h, 0.6, 0.95))); label(g, info, size, x, y, TITLE, part(h, 0.45, 0.8)); g.restore();
+      arrow(g, from, to, 9, glide(part(h, 0.6, 0.95))); label(g, info, size, x, y, TITLE, part(h, 0.45, 0.8)); g.restore(); mark();
     }
 
     for (let n = 0; n < plan.length; n++) {
@@ -106,11 +108,13 @@ export async function makeMovie(A, result, { onProgress, signal }) {
 function outro(g, A, v, t) {
   g.fillStyle = '#050506'; g.fillRect(0, 0, W, H); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   const text = (s, x, y, px, weight, color, right) => { g.font = `${weight} ${px}px ${FONT}`; g.fillStyle = color; g.textAlign = right ? 'right' : 'left'; g.fillText(s, x, y); const w = g.measureText(s).width; g.textAlign = 'left'; return w; };
-  const name = text('goata', 80, 236, 46, 500, '#fff'); text('LABS', 80 + name, 236, 46, 800, '#fff');
+  const name = text('goata', 80, 236, 46, 500, '#fff'); text('LABS', 80 + name, 236, 46, 800, '#fff'); text(SITE, W - 80, 236, 34, 500, '#d2d2d7', true);
   if (Number.isFinite(v.score)) { const now = mix(1, v.score, ease(t / 1.1)), n = text(out(now), 72, 530, 290, 800, tint(now)); text('out of 10', 72 + n + 26, 530, 54, 500, '#a3a3ab'); }
-  const s = ease(part(t, 0.7, 1.1)); g.save(); g.globalAlpha = clamp(s * 1.5); text(LABEL[v.id], 80, 660 + (1 - s) * 40, 92, 800, '#fff'); g.restore();
+  const s = ease(part(t, 0.7, 1.1)); g.save(); g.globalAlpha = clamp(s * 1.5); text(LABEL[v.id], 80, 660 + (1 - s) * 40, 92, 800, '#fff');
+  if (Number.isFinite(v.score)) { const w = text(`${versus(v.score)}.`, 80, 736 + (1 - s) * 40, 40, 700, '#fff'); text(`His clip scored ${out(RIVAL.score)}.`, 80 + w + 12, 736 + (1 - s) * 40, 40, 500, '#a3a3ab'); }
+  g.restore();
   TRAITS.forEach((q, i) => {
-    const score = traitScore(A.sides, q), y = 812 + i * 232, own = (q.both ? ['B'] : ['L', 'R']).map(f => A.sides[q.id + f]).filter(x => !x.reason); text(q.name, 80, y, 48, 700, '#fff');
+    const score = traitScore(A.sides, q), y = 850 + i * 226, own = (q.both ? ['B'] : ['L', 'R']).map(f => A.sides[q.id + f]).filter(x => !x.reason); text(q.name, 80, y, 48, 700, '#fff');
     text(Number.isFinite(score) ? out(score) : "Can't tell", W - 80, y, Number.isFinite(score) ? 60 : 40, Number.isFinite(score) ? 800 : 500, Number.isFinite(score) ? tint(score) : '#a3a3ab', true);
     drawBar(g, 80, y + 80, W - 160, 18, own.map(x => ({ at: place(x.score), name: q.both ? '' : x.foot })), { t: ease(part(t, 0.3 + i * 0.12, 1.3 + i * 0.12)), font: FONT });
   });

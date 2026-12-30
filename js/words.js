@@ -24,6 +24,14 @@ export const ICONS = {
 };
 
 // The label at the top of a result. It is this site's own, and the page always says so next to it.
+// Where this site lives, as people would type it. It goes on everything somebody can save or send.
+const here = (location.host + location.pathname).replace(/\/(index\.html)?$/, '');
+export const SITE = /^(localhost|127\.)/.test(here) ? 'arthurv-1.github.io/goatalabs' : here;
+
+// The score to beat: what one clip of Ronaldo walking got here.
+export const RIVAL = { name: 'Ronaldo', score: 3.3 };
+export const versus = score => { const d = Math.round(score * 10) - Math.round(RIVAL.score * 10); return d > 0 ? `You beat ${RIVAL.name}` : d < 0 ? `${RIVAL.name} beat you` : `You tied with ${RIVAL.name}`; };
+
 export const LABEL = { goata: 'Certified GOATA', woata: 'Certified WOATA', nearGoata: 'Leans GOATA', nearWoata: 'Leans WOATA', unknown: 'Not enough to judge' };
 
 // How far a knee or chest moved is a share of leg length, which means nothing to a reader, so it is said in words.

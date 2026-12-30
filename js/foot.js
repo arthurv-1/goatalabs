@@ -12,9 +12,9 @@ export async function createFootFinder() {
   const canvas = new OffscreenCanvas(SIZE, SIZE), g = canvas.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
   const mix = (a, b, f) => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
 
-  // Outlines whatever is under each point, in a picture around `at` that reaches `reach` shins to each side. Unless `all`
-  // are wanted, it drops an outline that grabbed the ground: it covers most of the picture or misses the ankle.
-  const outlines = (source, own, shank, points, { x: cx, y: cy }, reach, all) => {
+  // Outlines whatever is under each point, in a picture around `at` that reaches `reach` shins to each side. `leg` says whether
+  // it holds the ankle. One that doesn't, or covers most of the picture, may have grabbed the ground. `fine` adds a sharper edge.
+  const outlines = (source, own, shank, points, { x: cx, y: cy }, reach, fine) => {
     const R = shank * reach, masks = [];
     g.fillStyle = '#777'; g.fillRect(0, 0, SIZE, SIZE);
     g.drawImage(source, cx - R, cy - R, 2 * R, 2 * R, 0, 0, SIZE, SIZE);
@@ -25,12 +25,12 @@ export async function createFootFinder() {
       const add = new Uint8Array(GRID * GRID); let n = 0;
       for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++)
         if (d[Math.floor((y + 0.5) * ky) * m.width + Math.floor((x + 0.5) * kx)] > 0.45) { add[y * GRID + x] = 1; n++; }
-      if (all) add.part = shares(d, m.width, m.height);
+      if (fine) add.part = shares(d, m.width, m.height);
       res.close?.();
       const ax = Math.round((own.ankle.x - cx + R) / (2 * R) * GRID), ay = Math.round((own.ankle.y - cy + R) / (2 * R) * GRID);
       let hit = 0;
       for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) hit += add[(ay + dy) * GRID + ax + dx] || 0;
-      masks.push(all || hit > 20 && n < GRID * GRID * 0.6 ? add : null);
+      add.leg = hit > 20 && n < GRID * GRID * 0.6; masks.push(add);
     }
     const unit = 2 * R / GRID; // video pixels per grid cell
     return { masks, box: { cx, cy, R }, to: p => ({ x: (p.x - cx + R) / unit, y: (p.y - cy + R) / unit }) };
@@ -38,9 +38,10 @@ export async function createFootFinder() {
   return {
     // A foot in the air: the whole outline, to see how the sole tilts.
     lifted(source, own, other, shank) {
-      const { masks, to } = outlines(source, own, shank, [mix(own.heel, own.ankle, 0.2), mix(own.heel, own.toe, 0.8)], { x: (own.heel.x + own.ankle.x) / 2, y: (own.heel.y + own.ankle.y) / 2 + shank * 0.05 }, 0.95), body = new Uint8Array(GRID * GRID);
-      for (const m of masks) if (m) for (let i = 0; i < body.length; i++) body[i] |= m[i];
-      return { on: body, X: x => Math.round(to({ x, y: 0 }).x), Y: y => Math.round(to({ x: 0, y }).y), own, other, S: shank };
+      const { masks, to, box } = outlines(source, own, shank, [mix(own.heel, own.ankle, 0.2), mix(own.heel, own.toe, 0.8), mix(own.heel, own.toe, 0.4)], { x: (own.heel.x + own.ankle.x) / 2, y: (own.heel.y + own.ankle.y) / 2 + shank * 0.05 }, 0.95), join = ms => { const all = new Uint8Array(GRID * GRID); for (const m of ms) for (let i = 0; i < all.length; i++) all[i] |= m[i]; return all; };
+      // Some outlines hold the shoe or just its sole, without the leg. That shows how it tilts far better than trousers do.
+      const unit = 2 * box.R / GRID, high = to({ x: 0, y: own.ankle.y - 0.2 * shank }).y, alone = masks.filter(m => { let n = 0, up = 0; m.forEach((v, i) => { if (v) { n++; if (Math.floor(i / GRID) + 0.5 < high) up++; } }); const area = n * (unit / shank) ** 2; return area > 0.035 && area < 0.32 && up < 0.06 * n; });
+      return { on: join(masks.slice(0, 2).filter(m => m.leg)), sole: alone.length ? join(alone) : null, X: x => Math.round(to({ x, y: 0 }).x), Y: y => Math.round(to({ x: 0, y }).y), own, other, S: shank };
     },
     // A foot on the ground: every outline as it is, because what to believe depends on the whole clip.
     planted(source, own, other, shank) {

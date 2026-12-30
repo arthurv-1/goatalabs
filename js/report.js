@@ -1,7 +1,7 @@
 // Everything beside and below the player: the overall score, a row for each part, the video and the method.
 import { seek } from './open.js';
-import { TRAITS, METHOD, SEEN, summarise, traitScore, verdict } from './score.js';
-import { $, el, SIDE, TRAIT, LABEL, ERRORS, ICONS, lower, upper, plural, say, brief, both, heads, out, AIM } from './words.js';
+import { TRAITS, METHOD, SEEN, summarise, traitScore, labelOf, verdict } from './score.js';
+import { $, el, SIDE, TRAIT, LABEL, RIVAL, versus, ERRORS, ICONS, lower, upper, plural, say, brief, both, heads, out, AIM } from './words.js';
 import { tint, bar, place } from './spectrum.js';
 import { stroke } from './callout.js';
 import { shape, example, worst, perStep } from './guides.js';
@@ -29,14 +29,24 @@ const FEET = { goata: 'The feet point where the walk goes.', woata: "The feet do
 const aside = id => S.A.heading.views.every(v => Math.abs(Math.cos(v.deg * Math.PI / 180)) < (SEEN[id] ?? 0));
 export const NOTE = "Our own score, made for fun. It isn't an official GOATA certification, isn't connected to GOATA and isn't medical advice.";
 
-// Why there is no label: it needs a clear look at the feet.
-function noLabel(v) {
-  if (v.missing.length) return `${v.missing.length > 1 ? 'Neither foot' : `The ${lower(SIDE[v.missing[0]])} foot`} could${v.missing.length > 1 ? '' : "n't"} be measured on at least 2 steps, and the rest wasn't clear enough to make up for it.`;
-  return v.clear ? `Only ${plural(v.n, 'reading')} came out clear enough, and a label needs at least 3.` : 'Foot direction changed too much from step to step to call, and a label needs it.';
+const NO_LABEL = 'Neither the direction of the feet nor the heel flick could be read clearly, and a score needs at least one of them. The usual causes are a foot hidden behind the other one, cut off or blurred, too few steps, or a camera that is too far away.';
+const MAIN = ['foot', 'flick'];
+const list = a => a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0];
+// What makes this score less sure than it looks, in one or two sentences.
+function doubts(v, only) {
+  const { A } = S, gone = v.hidden.map(id => lower(TRAIT[id].name)), one = gone.length === 1;
+  if (only && aside('knee')) return `This was filmed from the side, so only the feet could be scored, and from there an angle can be off by about 10°. The other parts count as the exact middle, at half weight${v.held ? ', and a certified GOATA needs the heel flick too' : ''}. A clip from the front or from behind shows everything.`;
+  const blank = gone.length ? `${upper(list(gone))} couldn't be read, so ${one ? 'it counts as the exact middle, at half weight' : 'they count as the exact middle, at half weight'}.` : '';
+  if (v.held) return `${blank}${blank ? ' ' : ''}A certified GOATA needs a clear look at both foot direction and heel flick, so this stops just short of it.`;
+  if (v.hidden.some(id => MAIN.includes(id))) return `${blank} That makes this a rough score.`;
+  if (v.missing.length === 1) return `${blank}${blank ? ' ' : ''}This is a rough score, because the direction of the ${lower(SIDE[v.missing[0]])} foot couldn't be read.`;
+  if (v.rough) return `${blank}${blank ? ' ' : ''}This is a rough score, because ${['L', 'R'].some(f => MAIN.some(t => A.sides[t + f].steps < 3)) ? 'a foot could only be read on a few steps' : 'the steps differ a lot'}. A longer, steadier clip makes it surer.`;
+  return blank;
 }
 function drawOverall() {
   const { A } = S, v = result(), known = Number.isFinite(v.score), had = document.activeElement === $('verdict').querySelector('h1');
   const ranked = TRAITS.map(t => ({ t, s: traitScore(A.sides, t) })).filter(x => Number.isFinite(x.s)).sort((a, b) => a.s - b.s);
+  const only = ranked.length === 1 && ranked[0].t.id === 'foot'; // the feet are all there is to go by
   const head = el('h1', { tabIndex: -1, textContent: LABEL[v.id] }), how = el('a', { href: '#method', textContent: 'How this is scored' });
   how.onclick = e => { e.preventDefault(); $('method').open = true; $('method').scrollIntoView(); $('method').querySelector('summary').focus({ preventScroll: true }); };
   const kids = [head];
@@ -44,12 +54,11 @@ function drawOverall() {
     const n = el('b', { textContent: out(v.score) }), b = bar([{ at: place(v.score) }], null); n.style.setProperty('--c', tint(v.score));
     const names = el('span', { className: 'names', aria: { hidden: true } }, ...['WOATA', 'GOATA'].map(name => el('span', { textContent: name, className: LABEL[v.id].endsWith(name) ? 'me' : '' })));
     kids.unshift(el('p', { className: 'big' }, n, 'out of 10')); kids.push(el('div', { className: 'zones' }, b, names));
-    kids.push(el('p', { textContent: `${(ranked.length === 1 ? FEET : PLAIN)[v.id]}${ranked.length > 1 ? ` Weakest: ${lower(ranked[0].t.name)}. Strongest: ${lower(ranked.at(-1).t.name)}.` : ''}` }));
-  } else kids.push(el('p', { textContent: `${noLabel(v)} The usual causes are a foot hidden behind the other one, cut off or blurred, too few steps, or a camera that is too far away.` }));
+    kids.push(el('p', { className: 'versus' }, el('b', { textContent: `${versus(v.score)}.` }), ` His clip scored ${out(RIVAL.score)}.`));
+    kids.push(el('p', { textContent: `${only ? FEET[labelOf(ranked[0].s)] : PLAIN[v.id]}${ranked.length > 1 ? ` Weakest: ${lower(ranked[0].t.name)}. Strongest: ${lower(ranked.at(-1).t.name)}.` : ''}` }));
+  } else kids.push(el('p', { textContent: NO_LABEL }));
   if (!A.used.whole) kids.push(el('p', { textContent: `Scored ${plural(A.used.steps, 'step')}, from ${A.used.seconds.toFixed(1)} of the ${(A.frames.length / A.fps).toFixed(1)} seconds. The rest was left out, because ${A.used.why === 'cropped' ? "the legs couldn't be followed there" : 'the person was turning there'}.` }));
-  if (known && ranked.length === 1 && aside('knee')) kids.push(el('p', { textContent: 'This was filmed from the side, so only the feet could be scored, and from there an angle can be off by about 10°. A clip from the front or from behind shows everything.' }));
-  if (known && v.missing.length) kids.push(el('p', { textContent: `This is a rough score, because the ${lower(SIDE[v.missing[0]])} foot couldn't be measured on at least 2 steps.` }));
-  else if (known && Math.min(...['L', 'R'].map(f => A.sides['foot' + f].steps)) < 3) kids.push(el('p', { textContent: "This is a rough score, because a foot could only be measured on 2 steps. A longer clip would make it surer." }));
+  const doubt = known && doubts(v, only); if (doubt) kids.push(el('p', { textContent: doubt }));
   kids.push(el('p', { className: 'hint' }, 'Made for fun, not an official certification. ', how));
   $('verdict').replaceChildren(...kids); if (had) head.focus({ preventScroll: true });
 }
@@ -68,9 +77,9 @@ function buildRows() {
 }
 const WHY = {
   side: () => 'The camera is too far to the side to see this. It shows from the front, from behind or at a small slant.',
-  none: t => ({ trunk: 'The head and shoulders are cut off too often.', foot: 'The shoe was hidden, cut off or blurred in too many steps.' })[t.id] ?? "It wasn't visible clearly enough.",
-  thin: t => t.both ? 'The head and shoulders have to be in the picture for at least 2 steps of each foot.' : 'There was only 1 clear step, and it takes 2 to call it.',
-  wobble: () => 'It changes too much from step to step to call.',
+  none: t => ({ trunk: 'The head and shoulders are cut off too often.', foot: 'The shoe was hidden, cut off or blurred in every step.' })[t.id] ?? "It wasn't visible clearly enough.",
+  thin: () => 'The head and shoulders have to be in the picture for at least 2 steps.',
+  wobble: () => 'The steps are too far apart to say anything.',
 };
 function setRow(id, score, marks, small) {
   const r = rows[id]; r.scale.replaceWith(r.scale = bar(marks)); r.small.textContent = small;
@@ -84,7 +93,7 @@ function fillRow(t) {
 
   // What it means here, what to try, then every step.
   const says = good.map(({ f, s }) => t.both ? `${say(t.id, s.v)}.` : `${SIDE[f]}: ${lower(say(t.id, s.v))}.`).join(' '), bad = all.filter(x => x.s.reason), score = traitScore(A.sides, t);
-  const miss = bad.length ? `${!t.both && good.length ? `${SIDE[bad[0].f]} foot: can't tell. ` : ''}${WHY[bad[0].s.reason === 'none' && aside(t.id) ? 'side' : bad[0].s.reason](t)}` : '', close = good.some(x => x.s.near) ? ' This is close to a cutoff, so it could tip either way.' : '';
+  const miss = bad.length ? `${!t.both && good.length ? `${SIDE[bad[0].f]} foot: can't tell. ` : ''}${WHY[bad[0].s.reason === 'none' && aside(t.id) ? 'side' : bad[0].s.reason](t)}` : '', close = !t.both && good.some(x => x.s.steps === 1) ? ' That was only clear on 1 step of a foot, so it counts half.' : good.some(x => x.s.rough) ? ' The steps differ a lot, so the score stays closer to the middle.' : good.some(x => x.s.near) ? ' This is close to a cutoff, so it could tip either way.' : '';
   const steps = perStep(A, t), group = f => steps.filter(q => t.both || q.foot === f);
   r.chips = [];
   const chips = f => el('div', {}, ...group(f).map(q => {
@@ -161,7 +170,7 @@ $('movieMake').addEventListener('click', async () => {
 });
 $('card').addEventListener('click', async () => {
   const b = $('card'); b.disabled = true; b.textContent = 'Making the picture';
-  try { await saveCard(shotFor); b.textContent = 'Saved'; } catch (err) { console.error(err); b.textContent = "Couldn't save it"; }
+  try { b.textContent = await saveCard(shotFor) ? 'Saved' : 'Save a picture'; } catch (err) { console.error(err); b.textContent = "Couldn't save it"; }
   setTimeout(() => { b.disabled = false; b.textContent = 'Save a picture'; }, 1800);
 });
 

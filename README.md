@@ -35,6 +35,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `blender/man.py`: builds the man and both walks in Blender (`WALKS` holds how GOATA and WOATA differ). `blender/video.py` makes the side-by-side video. To update the site's copy: `blender -b --factory-startup --python blender/man.py -- <folder> web`, then copy `man.bin` into `model/`. The body is MakeHuman's, free to use (CC0)
 - `js/models.js`: downloads and stores the tracker
 - `js/open.js`: opens the video and jumps to any moment of it. iPhones only read a picture after a video has been moved or played, and can hand over the old picture right after a jump, so both are taken care of here
+- `SITE` and `RIVAL` in `js/words.js`: the address printed on saved pictures and videos, and the score to beat. If the site moves, the address follows by itself, but the link preview tags at the top of `index.html` have to be changed by hand. `assets/share.jpg` is the preview picture
 - `js/pose.js`: reads the video and follows one person
 - `js/refill.js`: when the head goes out of the picture the tracker loses the legs, so this pastes the last whole view above the picture and looks again
 - `js/legs.js`: removes glitches, fills gaps, smooths
@@ -51,7 +52,9 @@ It is a static site with no build step, so any static host can serve it. The vid
 - The label comes from the overall score: 6.5 and up is certified GOATA, 5.5 to 6.4 leans GOATA, 4.5 to 5.4 leans WOATA, below 4.5 is certified WOATA.
 - The scale flattens towards both ends, so nothing reaches 10 or 1. Perfectly straight feet score 8.2.
 - The overall score is a weighted average: foot direction and heel flick count 4 times, knee direction twice, chest over foot once.
-- There is no label without a clear look at both feet, on at least 2 steps each. When one foot was only seen on a single step and the other on at least 2, there is a label, marked as a rough score.
+- Every clear step counts. How far the steps disagree, and how many there are, says how sure the middle one is (`off` in `summarise`). The score is the average over everything the true value could then be, so steps that disagree pull it towards 5.5. A foot seen on one step counts half. A part only says "Can't tell" when nothing was seen or the steps are hopelessly far apart (`LOST`).
+- A part that couldn't be seen counts as 5.5 at half its weight, so two good parts can't make a strong score alone.
+- There is no score without foot direction or heel flick, and a certified GOATA needs both. Without one of them the score stops at 6.4.
 
 ## How the walking direction works
 
@@ -73,8 +76,9 @@ What counts as good follows [The GOATA Methodology slides](https://www.gomotiona
 - The picture can dip down to the legs for a second or two, as long as the hips stay in it. Below that nothing can be followed, and those seconds are left out. A clip that never shows enough of the body is turned away with a message that says what to pick instead.
 - Hard shadows next to a shoe can still shift its angle by a few degrees.
 - Foot direction was checked on 78 rendered walks of the Blender man, from every direction, walking and sped up, in trainers, boots, dress shoes, sandals and bare feet, with near and far cameras. The walking direction was usually 1° off and 8° at worst. One foot was usually 2 to 3° off (4° from the side) and 14° at worst, the average of both feet usually 2° off and 11° at worst. Most settings were tuned on these walks, so new clips can do a little worse: 16 of them were made last, and on their first run one foot was usually 3 to 4° off and a heel flick 6°.
-- Heel flick was usually 4° off from behind and 6° from the front in the same walks, and 17° at worst. Straight from the front, a heel that whips in 30° can read as 45°. No GOATA heel (up to 5° in) was read as WOATA (more than 20° in) or the other way round, but one heel at 33° read as 18°.
+- Heel flick was usually 4° off from behind and 5° from the front in the same walks, and 16° at worst. Straight from the front, a heel that whips in 30° can read as 45°. No GOATA heel (up to 5° in) was read as WOATA (more than 20° in) or the other way round, but one heel at 33° read as 18°.
 - Seen from the front, the sole is hidden behind the shoe, so the heel flick line is drawn through the middle of the shoe, at the angle of the sole.
+- Long, wide trousers can hide the shoe as it lifts. Where the shoe or its sole can be outlined by itself, that is used instead, but the heel flick can still be well off there.
 - A caption that comes and goes during the clip is only noticed while the camera moves.
 - Two browsers can outline a shoe slightly differently, so the same video can move by a few tenths of a point between them.
 - At most 480 frames are checked: about 16 seconds at 30 frames a second, longer for slowed-down clips.
@@ -82,7 +86,7 @@ What counts as good follows [The GOATA Methodology slides](https://www.gomotiona
 - A small or low-quality picture makes every reading rougher.
 - The breakdown video needs an up-to-date Chrome, Edge or Safari. It has no sound and is always upright (1080 by 1920).
 - Knee direction was usually within 0.8% of leg length of the truth in the same walks, and 2.4% at worst. The tracker puts knees too far out, so that is taken off (`KNEE_OFF`).
-- Chest over foot was usually within 0.6% and 1.6% at worst. It needs head and shoulders in the picture on at least 2 steps of each foot, from anywhere in the clip.
+- Chest over foot was usually within 0.6% and 1.6% at worst. It needs head and shoulders in the picture on at least 2 steps, from anywhere in the clip.
 - These walks are drawn, not filmed. No filmed walk with a measured foot angle was available, so real clips were only checked by eye.
 - Ankle collapse (the inside ankle bone dropping in) is left out. Tipping the man's foot in by 12° moved the outline of his ankle by about 1% of the shin, or 2 pixels. On real clips the same ankle moves by 6% to 9% from step to step, because of loose shoes and shadows.
 - Hip level and foot spacing are left out, because one video can't show them well enough.

@@ -53,7 +53,7 @@ const tilt = (out, pitch) => deg(Math.atan2(Math.sin(rad(out)) * Math.cos(rad(pi
 
 // `look` is one picture from foot.js. `way` is where the person is going, `down` how far the camera looks down, and `t` how
 // many steps ago this foot landed.
-export function hang({ on, X, Y, own, other, S }, foot, way, down, shoe, cover, t) {
+export function hang({ on, sole, X, Y, own, other, S }, foot, way, down, shoe, cover, t) {
   const { view: seen } = cover, a = own.ankle, known = new Int8Array(ROW * ROW), real = new Int8Array(ROW * ROW); let area = 0;
   const leg = (l, x, y, w, from) => y < l.ankle.y - from * S && Math.abs(x - lineX(l.knee, l.ankle, y)) < (w + 0.25 * (l.ankle.y - y) / S) * S;
   const by = (l, x, y) => Math.min(near(x, y, l.ankle, l.heel), near(x, y, l.heel, l.toe)) / S;
@@ -61,10 +61,12 @@ export function hang({ on, X, Y, own, other, S }, foot, way, down, shoe, cover, 
   for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
     const U = (i - HALF) * CELL, V = (j - HALF) * CELL; if (U * U + V * V > 0.72 || V > 0.3) continue;
     const x = a.x + U * S, y = a.y - V * S, p = X(x), q = Y(y); if (p < 0 || q < 0 || p >= GRID || q >= GRID || x < seen.x || y < seen.y || x > seen.r || y > seen.b || covered(cover, x, y)) continue;
-    const mine = by(own, x, y); if (leg(own, x, y, 0.17, 0.02) || by(other, x, y) < mine || mine >= 0.1 && leg(other, x, y, 0.2, -0.05)) continue;
-    const k = (j + SIDE) * ROW + i + SIDE; known[k] = 1; real[k] = on[q * GRID + p]; area += real[k];
+    const mine = by(own, x, y), at = q * GRID + p, k = (j + SIDE) * ROW + i + SIDE;
+    // An outline of the shoe alone beats one of shoe and trousers in one piece. The trousers may hide a part of the shoe.
+    if (sole ? !sole[at] && (on[at] || leg(own, x, y, 0.17, 0.02) || by(other, x, y) < 0.12) : leg(own, x, y, 0.17, 0.02) || by(other, x, y) < mine || mine >= 0.1 && leg(other, x, y, 0.2, -0.05)) continue;
+    known[k] = 1; real[k] = (sole ?? on)[at]; area += real[k];
   }
-  if (area * CELL ** 2 < 0.05) return null;
+  if (area * CELL ** 2 < (sole ? 0.03 : 0.05)) return null;
   // Seen from the front, the tracker puts the ankle on the instep, which is lower.
   const lift = 0.09 / CELL * Math.max(0, (-Math.cos(rad(way)) - 0.8) / 0.2);
   const line = deg(Math.atan2(own.toe.x - own.heel.x, own.toe.y - own.heel.y)), to = v => Math.round(v / 5) * 5, tip = usual(t), all = [];
