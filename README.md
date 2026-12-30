@@ -35,7 +35,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `blender/man.py`: builds the man and both walks in Blender (`WALKS` holds how GOATA and WOATA differ). `blender/video.py` makes the side-by-side video. To update the site's copy: `blender -b --factory-startup --python blender/man.py -- <folder> web`, then copy `man.bin` into `model/`. The body is MakeHuman's, free to use (CC0)
 - `js/models.js`: downloads and stores the tracker
 - `js/open.js`: opens the video and jumps to any moment of it. iPhones only read a picture after a video has been moved or played, and can hand over the old picture right after a jump, so both are taken care of here
-- `SITE` and `RIVAL` in `js/words.js`: the address printed on saved pictures and videos, and the score to beat. If the site moves, the address follows by itself, but the link preview tags at the top of `index.html` have to be changed by hand. `assets/share.jpg` is the preview picture
+- `SITE` in `js/words.js`: the address printed on saved pictures and videos. If the site moves, the address follows by itself, but the link preview tags at the top of `index.html` have to be changed by hand. `assets/share.jpg` is the preview picture
 - `js/pose.js`: reads the video and follows one person
 - `js/refill.js`: when the head goes out of the picture the tracker loses the legs, so this pastes the last whole view above the picture and looks again
 - `js/legs.js`: removes glitches, fills gaps, smooths

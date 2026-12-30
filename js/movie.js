@@ -3,7 +3,7 @@
 import { closeVideo, openVideo, seek } from './open.js';
 import { CantRead, stopIf } from './errors.js';
 import { TRAITS, traitScore } from './score.js';
-import { SIDE, SITE, LABEL, RIVAL, lower, out, explain, versus } from './words.js';
+import { SIDE, SITE, LABEL, lower, out, explain } from './words.js';
 import { tint, drawBar, place } from './spectrum.js';
 import { shape, live, example } from './guides.js';
 import { CLIP as FONT, clamp, mix, ease, glide, part, box, wrap, stroke, arrow, label, measureLabel } from './callout.js';
@@ -111,7 +111,6 @@ function outro(g, A, v, t) {
   const name = text('goata', 80, 236, 46, 500, '#fff'); text('LABS', 80 + name, 236, 46, 800, '#fff'); text(SITE, W - 80, 236, 34, 500, '#d2d2d7', true);
   if (Number.isFinite(v.score)) { const now = mix(1, v.score, ease(t / 1.1)), n = text(out(now), 72, 530, 290, 800, tint(now)); text('out of 10', 72 + n + 26, 530, 54, 500, '#a3a3ab'); }
   const s = ease(part(t, 0.7, 1.1)); g.save(); g.globalAlpha = clamp(s * 1.5); text(LABEL[v.id], 80, 660 + (1 - s) * 40, 92, 800, '#fff');
-  if (Number.isFinite(v.score)) { const w = text(`${versus(v.score)}.`, 80, 736 + (1 - s) * 40, 40, 700, '#fff'); text(`His clip scored ${out(RIVAL.score)}.`, 80 + w + 12, 736 + (1 - s) * 40, 40, 500, '#a3a3ab'); }
   g.restore();
   TRAITS.forEach((q, i) => {
     const score = traitScore(A.sides, q), y = 850 + i * 226, own = (q.both ? ['B'] : ['L', 'R']).map(f => A.sides[q.id + f]).filter(x => !x.reason); text(q.name, 80, y, 48, 700, '#fff');

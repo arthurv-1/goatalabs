@@ -1,7 +1,7 @@
 // Everything beside and below the player: the overall score, a row for each part, the video and the method.
 import { seek } from './open.js';
 import { TRAITS, METHOD, SEEN, summarise, traitScore, labelOf, verdict } from './score.js';
-import { $, el, SIDE, TRAIT, LABEL, RIVAL, versus, ERRORS, ICONS, lower, upper, plural, say, brief, both, heads, out, AIM } from './words.js';
+import { $, el, SIDE, TRAIT, LABEL, ERRORS, ICONS, lower, upper, plural, say, brief, both, heads, out, AIM } from './words.js';
 import { tint, bar, place } from './spectrum.js';
 import { stroke } from './callout.js';
 import { shape, example, worst, perStep } from './guides.js';
@@ -54,7 +54,6 @@ function drawOverall() {
     const n = el('b', { textContent: out(v.score) }), b = bar([{ at: place(v.score) }], null); n.style.setProperty('--c', tint(v.score));
     const names = el('span', { className: 'names', aria: { hidden: true } }, ...['WOATA', 'GOATA'].map(name => el('span', { textContent: name, className: LABEL[v.id].endsWith(name) ? 'me' : '' })));
     kids.unshift(el('p', { className: 'big' }, n, 'out of 10')); kids.push(el('div', { className: 'zones' }, b, names));
-    kids.push(el('p', { className: 'versus' }, el('b', { textContent: `${versus(v.score)}.` }), ` His clip scored ${out(RIVAL.score)}.`));
     kids.push(el('p', { textContent: `${only ? FEET[labelOf(ranked[0].s)] : PLAIN[v.id]}${ranked.length > 1 ? ` Weakest: ${lower(ranked[0].t.name)}. Strongest: ${lower(ranked.at(-1).t.name)}.` : ''}` }));
   } else kids.push(el('p', { textContent: NO_LABEL }));
   if (!A.used.whole) kids.push(el('p', { textContent: `Scored ${plural(A.used.steps, 'step')}, from ${A.used.seconds.toFixed(1)} of the ${(A.frames.length / A.fps).toFixed(1)} seconds. The rest was left out, because ${A.used.why === 'cropped' ? "the legs couldn't be followed there" : 'the person was turning there'}.` }));
