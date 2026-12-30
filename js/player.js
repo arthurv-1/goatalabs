@@ -3,13 +3,13 @@ import { seek } from './open.js';
 import { lineAngle, regrade, looksLikeFoot } from './score.js';
 import { $, el, TRAIT, ICONS, partName, explain, angle, out } from './words.js';
 import { tint, verdictColor } from './spectrum.js';
-import { stroke, marks, dim, DIM, degrees, degreeSpot, placeWords, clamp, mix, ease } from './callout.js';
+import { stroke, marks, degrees, degreeSpot, placeWords, clamp, mix, ease } from './callout.js';
 import { shape, live, legsAt, bodyAt, perStep } from './guides.js';
-import { cutout, person } from './cutout.js';
+import { cutout } from './cutout.js';
 import { S } from './state.js';
 
 const canvas = $('view'), g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)');
-let report = null, win = null, tween = null, drawn = 1, began = 0, cut = null, who = null, raf = 0, playing = false, seeking = 0;
+let report = null, win = null, tween = null, drawn = 1, began = 0, cut = null, raf = 0, playing = false, seeking = 0;
 
 const last = () => S.A.frames.length - 1;
 const frameAt = t => Math.min(last(), Math.max(0, Math.floor(t * S.A.fps + 1e-4)));
@@ -82,8 +82,7 @@ export function paint() {
   g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, canvas.width, canvas.height); g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(A.video, 0, 0, A.W, A.H); g.setTransform(1, 0, 0, 1, 0, 0);
   const r = edit ?? S.pinned;
   if (r) {
-    const line = edit?.draft ?? r.line, m = shape(A, r, line), aim = on(m.aim), t = drawn;
-    if (!edit) dim(g, on, who, aim, DIM * clamp(t * 2.5));
+    const line = edit?.draft ?? r.line, m = shape(A, r, line), t = drawn;
     if (edit?.draft) stroke(g, [line.heel, line.toe].map(on), '#fff', 2.5 * px, 1, [2, 2]);
     else if (edit) marks(g, { ...m, line: [line.heel, line.toe] }, on, verdictColor(r.score), 3 * px);
     else { inside(on, () => marks(g, m, on, verdictColor(r.score), 3 * px, t, cut)); degrees(g, m, on, angle(r.trait, r.v), 24 * px, t, room(on, px, canvas.width, canvas.height)); }
@@ -119,11 +118,11 @@ async function go(i, { view = true, line = false } = {}) {
   if (S.pinned && S.frame !== S.pinned.frame) S.pinned = null;
   const mine = ++seeking; await seek(S.A.video, S.A.frames[S.frame].t).catch(() => {});
   if (mine !== seeking) return;
-  caption(); report.shown(S.pinned); cut = who = null; if (!view) return paint();
-  // The line waits until the person is cut out. The first time that takes a moment, so the picture doesn't wait for it.
-  const r = S.pinned, job = r && (async () => [await person(S.A, S.A.video, r.frame), r.trait === 'foot' ? await cutout(S.A, S.A.video, r.frame, r.foot) : null])(); if (job) await Promise.race([job, new Promise(ok => setTimeout(ok, 250))]);
+  caption(); report.shown(S.pinned); cut = null; if (!view) return paint();
+  // The line waits until the legs are cut out. The first time that takes a moment, so the picture doesn't wait for it.
+  const r = S.pinned, job = r?.trait === 'foot' ? cutout(S.A, S.A.video, r.frame, r.foot) : null; if (job) await Promise.race([job, new Promise(ok => setTimeout(ok, 250))]);
   if (mine !== seeking) return; settleView(line); const got = await job; if (mine !== seeking) return;
-  [who, cut] = got ?? [null, null]; if (drawn < 1) began = performance.now(); run();
+  cut = got; if (drawn < 1) began = performance.now(); run();
 }
 // Show one reading: jump to its moment, zoom to the body part and draw its line.
 export function show(r) { stop(); endEdit(); S.trait = r.trait; S.pinned = r; S.wide = false; zoomButton(); drawDots(); return go(r.frame, { line: true }); }
@@ -135,7 +134,7 @@ function setPlaying(on) { playing = on; $('play').innerHTML = ICONS[on ? 'pause'
 const rate = () => +$('speed').querySelector('[aria-pressed=true]').dataset.speed;
 async function play() {
   const { A } = S, v = A.video, end = A.frames[last()].t;
-  endEdit(); cancelAnimationFrame(raf); S.pinned = null; tween = null; drawn = 1; cut = who = null; caption(); report.shown(null); v.playbackRate = rate();
+  endEdit(); cancelAnimationFrame(raf); S.pinned = null; tween = null; drawn = 1; cut = null; caption(); report.shown(null); v.playbackRate = rate();
   if (v.currentTime >= end - 0.02) v.currentTime = A.frames[0].t;
   try { await v.play(); } catch { setPlaying(false); return; }
   setPlaying(true);

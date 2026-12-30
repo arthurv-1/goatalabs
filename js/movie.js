@@ -1,5 +1,5 @@
 // Makes the breakdown video: the clip in slow motion. At each telling moment it stops, explains it, rewinds a little and plays
-// it once more before it goes on. The lines and the dimmed surroundings belong to the stop: the replay is plain footage.
+// it once more before it goes on. The lines belong to the stop: the replay is plain footage.
 // Every frame is drawn and encoded on this device, then handed over as an MP4.
 import { closeVideo, openVideo } from './open.js';
 import { openFrames } from './frames.js';
@@ -8,13 +8,13 @@ import { TRAITS, traitScore } from './score.js';
 import { LABEL, partName, out, angle, explain } from './words.js';
 import { tint, verdictColor, drawBar, place } from './spectrum.js';
 import { shape, follow, bodyAt, example } from './guides.js';
-import { FONT, clamp, mix, ease, glide, part, wrap, marks, dim, DIM, degrees, degreeSpot, placeWords, caption, measureCaption } from './callout.js';
-import { cutout, person } from './cutout.js';
+import { FONT, clamp, mix, ease, glide, part, wrap, marks, degrees, degreeSpot, placeWords, caption, measureCaption } from './callout.js';
+import { cutout } from './cutout.js';
 
 const MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/+esm';
 const W = 1080, H = 1920, FPS = 30, OUTRO = 5, MOST = 6;
 const HOLD = 2.4, BACK = 0.8, AGAIN = 1.3, LEAVE = 0.45, REWIND = 0.5; // seconds: stopped, rewinding, playing it again, moving on, and how much of the walk is rewound
-const FADE = 0.3; // seconds the lines and the dimming take to go, just before the rewind
+const FADE = 0.3; // seconds the lines take to go, just before the rewind
 const TITLE = 58; // size of the name of the body part, next to its score and reason
 // Where the angle and the words may go: clear of the buttons that apps lay over the top, right and bottom edges.
 const ROOM = { x: 60, y: 200, r: W - 60, b: 1560 }, WORDS = { x: 64, y: 220, r: W - 84, b: 1500 };
@@ -99,11 +99,10 @@ export async function makeMovie(A, result, { onProgress, signal }) {
         return;
       }
       const { m, h } = f; if (!m.spot) arrange(m); const i = index(f.t), now = follow(A, m.r, i), z = ease(h / 0.55) * (1 - glide(f.leave)), a = base(i), b = focus(m, steady(m, i)), win = { x: mix(a.x, b.x, z), y: mix(a.y, b.y, z), w: mix(a.w, b.w, z) };
-      const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(now.aim), color = verdictColor(m.r.score);
+      const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), color = verdictColor(m.r.score);
       g.setTransform(1, 0, 0, 1, 0, 0);
       if (f.lit > 0) {
-        const who = await person(A, shown, i), cut = now.flat ? await cutout(A, shown, i, m.r.foot) : null, t = part(h, 0.25, 1.15);
-        dim(g, on, who, aim, DIM * z * f.lit);
+        const cut = now.flat ? await cutout(A, shown, i, m.r.foot) : null, t = part(h, 0.25, 1.15);
         g.save(); g.globalAlpha = now.show * (1 - f.leave) * f.lit; marks(g, now, on, color, 8, t, cut); degrees(g, now, on, angle(m.t.id, m.r.v), 58, t, ROOM, m); g.restore();
       }
       g.save(); g.globalAlpha = 1 - f.leave; caption(g, m.info, m.size, m.spot, TITLE, color, part(h, 0.45, 0.8)); g.restore();

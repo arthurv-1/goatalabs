@@ -51,16 +51,6 @@ export function marks(g, m, on, color, w, t = 1, cut = null) {
   behind(0.3, q => { if (m.ref) stroke(q, put(m.ref), '#fff', w * 0.8, part(t, 0, 0.55)); stroke(q, put(m.line), color, w, part(t, 0.25, 0.8)); });
 }
 
-// Turns down the light on everything around the person. Without an outline of them, it stays light around `aim` instead.
-export const DIM = 0.52;
-export function dim(g, on, who, aim, much) {
-  const { width, height } = g.canvas; if (much <= 0) return;
-  if (!who) { const far = Math.hypot(width, height), f = g.createRadialGradient(aim.x, aim.y, far * 0.14, aim.x, aim.y, far * 0.62); f.addColorStop(0, 'rgb(5 5 6 / 0)'); f.addColorStop(1, `rgb(5 5 6 / ${much})`); g.fillStyle = f; g.fillRect(0, 0, width, height); return; }
-  if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
-  lg.globalCompositeOperation = 'copy'; lg.globalAlpha = 1; lg.fillStyle = `rgb(5 5 6 / ${much})`; lg.fillRect(0, 0, width, height); lg.globalCompositeOperation = 'destination-out'; lg.imageSmoothingQuality = 'high';
-  const a = on(who), b = on({ x: who.x + who.size, y: who.y + who.size }); lg.drawImage(who.img, a.x, a.y, b.x - a.x, b.y - a.y); g.drawImage(layer, 0, 0);
-}
-
 // Text on the video looks like a caption: plain white letters with a soft shadow, no box.
 export function words(g, text, x, y, px, weight, color = '#fff') {
   // Small text is drawn from the font's caption size and scaled down: at its own size it would be spaced for reading.
