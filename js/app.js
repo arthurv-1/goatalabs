@@ -126,7 +126,7 @@ async function run(file, tapped = false) {
     A.file = clip.file; A.thumbs = await openVideo(url).catch(() => video); // a second copy, so step pictures never move the player
     S.A = A; S.trait = S.pinned = S.edit = null; S.wide = false; S.frame = 0;
     report.draw();
-    if (before) { closeVideo(before.video); closeVideo(before.thumbs); URL.revokeObjectURL(before.url); }
+    if (before) { before.stills.close(); closeVideo(before.video); closeVideo(before.thumbs); URL.revokeObjectURL(before.url); }
     history.state?.walk ? 0 : history.pushState({ walk: 1 }, '');
     openResults(); player.open(); report.open();
     announce(`Finished. ${LABEL[verdict(A.sides).id]}.`);

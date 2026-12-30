@@ -125,10 +125,10 @@ function snap(i, foot, size, reach, r) {
   const job = queue.then(async () => {
     const c = el('canvas', { width: size, height: size }), q = c.getContext('2d'), l = A.legs[foot][i], seen = A.feet[i]?.[foot], shoe = seen?.fit ?? (seen?.toe && seen);
     if (S.A !== A) return c;
-    await seek(A.thumbs, A.frames[i].t);
+    const picture = await A.stills.at(i) ?? (await seek(A.thumbs, A.frames[i].t), A.thumbs);
     const mid = r?.trait === 'knee' ? shape(A, r).aim : shoe ? { x: (shoe.toe.x + shoe.heel.x) / 2, y: (shoe.toe.y + shoe.heel.y) / 2 } : l.heel, w = A.legs.size[i] * reach, k = size / w, { inner } = A, keep = (v, lo, hi) => hi > lo ? Math.min(hi, Math.max(lo, v)) : v, x = keep(mid.x - w / 2, inner.x, inner.r - w), y = keep(mid.y - w * 0.6, inner.y, inner.b - w); // no black edge where the clip ends
-    q.setTransform(k, 0, 0, k, -x * k, -y * k); q.drawImage(A.thumbs, 0, 0, A.W, A.H); q.setTransform(1, 0, 0, 1, 0, 0);
-    if (r) marks(q, shape(A, r), p => ({ x: (p.x - x) * k, y: (p.y - y) * k }), verdictColor(r.score), size / 110, 1, r.trait === 'foot' ? await cutout(A, A.thumbs, i, foot) : null);
+    q.setTransform(k, 0, 0, k, -x * k, -y * k); q.drawImage(picture, 0, 0, A.W, A.H); q.setTransform(1, 0, 0, 1, 0, 0);
+    if (r) marks(q, shape(A, r), p => ({ x: (p.x - x) * k, y: (p.y - y) * k }), verdictColor(r.score), size / 110, 1, r.trait === 'foot' ? await cutout(A, picture, i, foot) : null);
     return c;
   });
   queue = job.catch(() => {}); return job;

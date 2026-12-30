@@ -2,6 +2,7 @@
 // onProgress(part, share, info): part is load, speed, track, shoes or measure; share runs 0 to 1.
 import { openVideo } from './open.js';
 import { openFrames } from './frames.js';
+import { createStills } from './stills.js';
 import { trackVideo } from './pose.js';
 import { cleanLegs, dropGlitches, median } from './legs.js';
 import { findFacing, findRuns, followLegs, findWay, settleSteps, rad } from './path.js';
@@ -20,12 +21,13 @@ const FIT = 0.5;          // a shoe that covers its outline worse than this wasn
 const WORSE = 0.15, ALONE = 0.75; // nor was one that fits this much worse than the clip's good steps, or worse than this without others to compare
 const UNSURE = 15; // degrees. When two very different angles cover the outline equally well, the step says nothing
 
-// `video` is the clip if it is open already, `file` the file it came from.
+// `video` is the clip if it is open already, `file` the file it came from. Close the `stills` of the result when it is no longer shown.
 export async function analyze(url, onProgress, signal, video, file) {
   video ??= await openVideo(url);
   if (!Number.isFinite(video.duration) || video.duration < 1) throw new CantRead('short');
   const pics = await openFrames(video, file);
-  try { return await score(url, onProgress, signal, video, pics); } finally { pics.close(); }
+  try { const A = await score(url, onProgress, signal, video, pics); pics.rest(); return { ...A, stills: createStills(pics, A.frames.map(f => f.t)) }; }
+  catch (err) { pics.close(); throw err; }
 }
 
 async function score(url, onProgress, signal, video, pics) {

@@ -68,6 +68,7 @@ export async function openClip(file, { tapped, signal } = {}) {
 // --- Jumping to a moment ---------------------------------------------------------
 const TINY = 64; let small = null;
 const seen = new WeakMap(); // the last picture of each video, very small
+const delays = new WeakMap(); // how late the latest new pictures of each video were, in ms
 function peek(video) {
   small ??= new OffscreenCanvas(TINY, TINY).getContext('2d', { willReadFrequently: true });
   small.clearRect(0, 0, TINY, TINY); small.drawImage(video, 0, 0, TINY, TINY);
@@ -78,17 +79,20 @@ const alike = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (Math
 
 export function seek(video, t) {
   return new Promise((resolve, reject) => {
-    const moved = Math.abs(video.currentTime - t) > 1e-4, last = seen.get(video), watch = APPLE && moved;
+    const far = Math.abs(video.currentTime - t), moved = far > 1e-4, late = delays.get(video) ?? [], long = far > 0.15 ? 2500 : late.length < 4 ? 1500 : Math.max(150, 3 * Math.max(...late)), last = seen.get(video), watch = APPLE && moved;
     const old = watch ? (last?.t === video.currentTime ? last.d : peek(video)) : null;
     let over = false;
     const done = err => { if (over) return; over = true; clearTimeout(timer); clearTimeout(nudge); video.removeEventListener('seeked', ok); err ? reject(err) : resolve(); };
-    // Wait until the picture really is a new one. Two moments can look exactly the same, so don't wait long for that.
+    // Wait until the picture really is a new one, because an old one must never be measured. Two moments can look exactly the same
+    // too, so wait no longer than this phone is usually late. After a big jump that can be seconds in a 4K clip.
     const ok = async () => {
       if (!watch) return done();
+      clearTimeout(nudge); // it is awake, only the picture is late
       video.removeEventListener('seeked', ok);
       for (const from = performance.now(); !over; await sleep(6)) {
         const d = peek(video), empty = d[3] === 0, spent = performance.now() - from;
-        if (empty ? spent > 1500 : spent > 150 || !alike(d, old)) { seen.set(video, { t: video.currentTime, d }); return done(); }
+        const fresh = !empty && !alike(d, old); if (fresh) delays.set(video, [...late, spent].slice(-8));
+        if (fresh || spent > (empty ? 1500 : long)) { seen.set(video, { t: video.currentTime, d }); return done(); }
       }
     };
     const timer = setTimeout(() => done(new CantRead('stalled')), 8000);

@@ -9,7 +9,7 @@ import { cutout } from './cutout.js';
 import { S } from './state.js';
 
 const canvas = $('view'), g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)');
-let report = null, win = null, tween = null, drawn = 1, began = 0, cut = null, raf = 0, playing = false, seeking = 0;
+let report = null, win = null, tween = null, drawn = 1, began = 0, cut = null, exact = null, raf = 0, playing = false, seeking = 0;
 
 const last = () => S.A.frames.length - 1;
 const frameAt = t => Math.min(last(), Math.max(0, Math.floor(t * S.A.fps + 1e-4)));
@@ -79,7 +79,7 @@ export function paint() {
   const { A, frame, edit } = S; if (!A || !canvas.width) return;
   win ??= target();
   const k = canvas.width / win.w, px = canvas.width / canvas.clientWidth, on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k });
-  g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, canvas.width, canvas.height); g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(A.video, 0, 0, A.W, A.H); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, canvas.width, canvas.height); g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(!playing && exact?.i === frame ? exact.picture : A.video, 0, 0, A.W, A.H); g.setTransform(1, 0, 0, 1, 0, 0);
   const r = edit ?? S.pinned;
   if (r) {
     const line = edit?.draft ?? r.line, m = shape(A, r, line), t = drawn;
@@ -116,11 +116,14 @@ async function go(i, { view = true, line = false } = {}) {
   S.frame = clamp(i, 0, last());
   if (S.edit && S.frame !== S.edit.frame) endEdit(); // never leave a hidden line open to dragging
   if (S.pinned && S.frame !== S.pinned.frame) S.pinned = null;
-  const mine = ++seeking; await seek(S.A.video, S.A.frames[S.frame].t).catch(() => {});
-  if (mine !== seeking) return;
+  // Show the picture that was measured, not whatever the video has ready by now. The video only has to follow for when it plays.
+  const mine = ++seeking, at = S.frame, { video, stills, frames } = S.A; let picture = null;
+  if (stills.able) { video.currentTime = frames[at].t; picture = await stills.at(at, true); if (mine !== seeking) return; }
+  if (!picture) await seek(video, frames[at].t).catch(() => {});
+  if (mine !== seeking) return; exact = picture && { i: at, picture };
   caption(); report.shown(S.pinned); cut = null; if (!view) return paint();
   // The line waits until the legs are cut out. The first time that takes a moment, so the picture doesn't wait for it.
-  const r = S.pinned, job = r?.trait === 'foot' ? cutout(S.A, S.A.video, r.frame, r.foot) : null; if (job) await Promise.race([job, new Promise(ok => setTimeout(ok, 250))]);
+  const r = S.pinned, job = r?.trait === 'foot' ? cutout(S.A, picture ?? S.A.video, r.frame, r.foot) : null; if (job) await Promise.race([job, new Promise(ok => setTimeout(ok, 250))]);
   if (mine !== seeking) return; settleView(line); const got = await job; if (mine !== seeking) return;
   cut = got; if (drawn < 1) began = performance.now(); run();
 }
@@ -196,7 +199,7 @@ const refocus = () => (opener?.isConnected ? opener : document.querySelector('.t
 function finish() { if (!S.edit) return; settle(); endEdit(); settleView(false); refocus(); }
 
 // --- Buttons and keys --------------------------------------------------------------
-$('play').addEventListener('click', () => { if (playing) { stop(); paint(); } else play(); });
+$('play').addEventListener('click', () => { if (playing) { stop(); go(S.frame, { view: false }); } else play(); });
 for (const b of $('speed').children) b.addEventListener('click', () => { for (const x of $('speed').children) x.setAttribute('aria-pressed', x === b); if (S.A) S.A.video.playbackRate = rate(); });
 $('zoom').addEventListener('click', () => { S.wide = !S.wide; zoomButton(); if (!playing) settleView(false); });
 $('scrub').addEventListener('input', () => { const v = +$('scrub').value; stop(); go(v, { view: false }).then(() => settleView(false)); });
@@ -213,7 +216,7 @@ new ResizeObserver(resize).observe(canvas);
 
 export function start(r) { report = r; }
 export function open() {
-  S.edit = null; win = null; editbar(); $('player').classList.remove('editing'); setPlaying(false); $('scrub').max = last();
+  S.edit = null; win = exact = null; editbar(); $('player').classList.remove('editing'); setPlaying(false); $('scrub').max = last();
   S.A.video.onpause = () => { if (playing && !S.A.video.ended) setPlaying(false); };
   canvas.setAttribute('aria-label', 'Your video. The part you pick in the list is measured on it with a coloured line.'); resize();
 }

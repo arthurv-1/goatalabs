@@ -6,6 +6,7 @@ import { CantRead } from './errors.js';
 
 const LIB = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs';
 const LONG = 2048;  // pixels along the longer side. Bigger pictures only cost time
+const SHOWN = 2560; // the same for a picture to look at
 const BATCH = 6;    // pictures kept at once when somebody asks for them one by one
 const WAIT = 8000;  // ms without a picture before giving up on unpacking
 const RATES = [24, 25, 30, 50, 60, 120, 240];
@@ -38,9 +39,9 @@ function correct(canvas, { gain, lift }) {
 
 // `video` is the clip as it was opened, `file` the file itself.
 export async function openFrames(video, file) {
-  const W = video.videoWidth, H = video.videoHeight; let k = Math.min(1, LONG / Math.max(W, H)), input = null, make = null, sink = null, rate = NaN, own = null, spare = null, batch = [], tone = null, end = 0;
+  const W = video.videoWidth, H = video.videoHeight; let k = Math.min(1, LONG / Math.max(W, H)), input = null, make = null, sink = null, single = null, rate = NaN, own = null, spare = null, batch = [], tone = null, end = 0;
   const size = () => ({ width: Math.round(W * k), height: Math.round(H * k) });
-  const drop = err => { if (err) { how.text = `jumping, ${err.message}`; console.warn('Jumping through the video instead:', err); } sink = make = null; batch = []; input?.dispose(); input = null; };
+  const drop = err => { if (err) { how.text = `jumping, ${err.message}`; console.warn('Jumping through the video instead:', err); } sink = make = single = spare = null; batch = []; input?.dispose(); input = null; };
   // An unpacker that skips pictures hands over an older one, and that must never be measured.
   const check = (got, t) => { const until = got ? got.timestamp + got.duration : 0; if (!got || t > until + 0.1 && until < end - 0.1) throw new Error('a picture is missing'); return correct(got.canvas, tone); };
   try {
@@ -51,6 +52,7 @@ export async function openFrames(video, file) {
     const got = await inTime(track.computeFrameRateMetrics()), fps = got.medianFrameRate ?? got.averageFrameRate; if (fps > 5) rate = RATES.reduce((a, b) => Math.abs(b - fps) < Math.abs(a - fps) ? b : a);
     end = await inTime(input.computeDuration([track]));
     make = pool => new mb.CanvasSink(track, { ...size(), fit: 'fill', poolSize: pool });
+    const big = Math.min(1, SHOWN / Math.max(W, H)); single = new mb.CanvasSink(track, { width: Math.round(W * big), height: Math.round(H * big), fit: 'fill' });
     // Some files say something wrong about their brightness. The video element ignores that, so try it as told, without it, and with
     // the usual range (black is 16, white is 235), and take the first that looks just like the video.
     const config = await track.getDecoderConfig(), told = config.colorSpace, usual = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false };
@@ -91,6 +93,10 @@ export async function openFrames(video, file) {
       } catch (err) { drop(err); }
       return jump(times[i]);
     },
+    // One picture to keep and to look at, or null where the file can't be unpacked.
+    async still(t) { if (!sink) return null; try { return check(await inTime(single.getCanvas(t)), t); } catch (err) { drop(err); return null; } },
+    // Lets go of the pictures it holds, but can still make new ones.
+    rest() { batch = []; spare = own = null; if (sink) sink = make(1); },
     close() { drop(); },
   };
 }

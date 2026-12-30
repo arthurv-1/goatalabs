@@ -38,6 +38,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `js/open.js`: opens the video and jumps to any moment of it. iPhones only read a picture after a video has been moved or played, and can hand over the old picture right after a jump, so both are taken care of here
 - `SITE` in `js/words.js`: the address printed on saved pictures and videos. If the site moves, the address follows by itself, but the link preview tags at the top of `index.html` have to be changed by hand. `assets/share.jpg` is the preview picture
 - `js/frames.js`: hands out the pictures of a clip. It unpacks the file straight through, because jumping from picture to picture takes a phone seconds each time in a 4K clip. If that isn't possible it jumps after all. Put `?speed` behind the site's address to see how long every part took
+- `js/stills.js`: hands out the exact picture that was measured whenever the clip stands still, because a phone can show an older one for seconds after a jump
 - `js/pose.js`: reads the video and follows one person. 30 pictures a second are enough, also for a clip with 60
 - `js/refill.js`: when the head goes out of the picture the tracker loses the legs, so this pastes the last whole view above the picture and looks again
 - `js/legs.js`: removes glitches, fills gaps, smooths
