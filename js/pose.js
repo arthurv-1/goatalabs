@@ -1,7 +1,8 @@
 // Reads a video frame by frame and tracks one person's body points.
 // Everything runs in the browser; the video is never uploaded.
 import { loadModels, build } from './models.js';
-import { CantRead, stopIf } from './errors.js';
+import { stopIf } from './errors.js';
+import { seek } from './open.js';
 import { dropGlitches } from './legs.js';
 import { findFacing, followLegs } from './path.js';
 import { refill } from './refill.js';
@@ -13,29 +14,6 @@ async function createLandmarker({ lib, files, pose }) {
   return build(lib.PoseLandmarker, files, {
     baseOptions: { modelAssetBuffer: pose }, runningMode: 'VIDEO', numPoses: 3,
     minPoseDetectionConfidence: 0.3, minPosePresenceConfidence: 0.3, minTrackingConfidence: 0.3,
-  });
-}
-
-export function openVideo(url) {
-  return new Promise((resolve, reject) => {
-    const v = document.createElement('video');
-    const done = (fn, x) => { clearTimeout(timer); v.onloadeddata = v.onerror = null; fn(x); };
-    const timer = setTimeout(() => done(reject, new CantRead('slow')), 15000);
-    v.muted = true; v.playsInline = true; v.preload = 'auto';
-    // A browser can play the sound of a clip whose picture it can't read.
-    v.onloadeddata = () => v.videoWidth ? done(resolve, v) : done(reject, new CantRead('nopicture'));
-    v.onerror = () => done(reject, new CantRead('format'));
-    v.src = url;
-  });
-}
-
-export function seek(video, t) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => done(new CantRead('stalled')), 8000);
-    const done = err => { clearTimeout(timer); video.removeEventListener('seeked', ok); err ? reject(err) : resolve(); };
-    const ok = () => done();
-    video.addEventListener('seeked', ok);
-    video.currentTime = t;
   });
 }
 
@@ -52,7 +30,8 @@ export async function measureFps(video) {
     video.requestVideoFrameCallback(step);
   });
   video.playbackRate = 0.5;
-  try { await video.play(); await collected; } catch { /* fall through to default */ }
+  // A sleeping phone can leave `play` hanging, so never wait for it alone.
+  try { await Promise.race([video.play().then(() => collected), new Promise(r => setTimeout(r, 3500))]); } catch { /* fall through to default */ }
   video.pause(); video.playbackRate = 1;
   const gaps = times.slice(1).map((t, i) => t - times[i]).filter(g => g > 0.002).sort((a, b) => a - b);
   if (gaps.length < 6) return 30;

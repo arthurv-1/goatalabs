@@ -1,5 +1,5 @@
 // Everything beside and below the player: the overall score, a row for each part, the video and the method.
-import { seek } from './pose.js';
+import { seek } from './open.js';
 import { TRAITS, METHOD, SEEN, summarise, traitScore, verdict } from './score.js';
 import { $, el, SIDE, TRAIT, LABEL, ERRORS, ICONS, lower, upper, plural, say, brief, both, heads, out, AIM } from './words.js';
 import { tint, bar, place } from './spectrum.js';

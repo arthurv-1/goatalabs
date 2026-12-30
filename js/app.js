@@ -2,7 +2,7 @@
 import { $, ERRORS, LABEL } from './words.js';
 import { S } from './state.js';
 import { analyze } from './analyze.js';
-import { openVideo } from './pose.js';
+import { openClip, openVideo, closeVideo } from './open.js';
 import { CantRead } from './errors.js';
 import { TERMS, verdict } from './score.js';
 import * as player from './player.js';
@@ -35,7 +35,7 @@ $('file').addEventListener('change', e => {
   e.target.value = ''; // so picking the same file again still counts as a choice
   if (file) run(file);
 });
-$('retry').addEventListener('click', () => lastFile && run(lastFile));
+$('retry').addEventListener('click', () => lastFile && run(lastFile, true));
 $('pick').addEventListener('click', () => $('file').click());
 $('again').addEventListener('click', () => { history.state?.walk ? history.back() : openStart(); });
 $('last').addEventListener('click', () => { history.pushState({ walk: 1 }, ''); openResults(); });
@@ -84,23 +84,25 @@ $('cancel').addEventListener('click', () => control?.abort());
 const isVideo = f => f.type.startsWith('video/') || /\.(mov|mp4|m4v|webm|mkv|avi|3gp|ogv)$/i.test(f.name);
 const awake = async () => { try { return await navigator.wakeLock?.request('screen'); } catch { return null; } };
 
-async function run(file) {
+async function run(file, tapped = false) {
   player.stop(); report.stopMovie(); lastFile = file; $('error').hidden = true;
   if (!isVideo(file)) return fail('notvideo');
   control = new AbortController();
   show('working'); $('stageName').focus({ preventScroll: true });
-  const url = URL.createObjectURL(file), lock = await awake(), before = S.A;
+  // Opening starts right away, because after a press a phone allows a video to play only for a moment.
+  const { signal } = control, paint = waiting(), opening = openClip(file, { tapped, signal }), before = S.A; let clip = null, lock = null;
   try {
-    const A = await analyze(url, waiting(), control.signal);
-    A.thumbs = await openVideo(url); // a second copy, so step pictures never move the player
+    [clip, lock] = await Promise.all([opening, awake()]);
+    const { url, video } = clip, A = await analyze(url, paint, signal, video);
+    A.thumbs = await openVideo(url).catch(() => video); // a second copy, so step pictures never move the player
     S.A = A; S.trait = S.pinned = S.edit = null; S.wide = false; S.frame = 0;
     report.draw();
-    if (before) URL.revokeObjectURL(before.url);
+    if (before) { closeVideo(before.video); closeVideo(before.thumbs); URL.revokeObjectURL(before.url); }
     history.state?.walk ? 0 : history.pushState({ walk: 1 }, '');
     openResults(); player.open(); report.open();
     announce(`Finished. ${LABEL[verdict(A.sides).id]}.`);
   } catch (err) {
-    URL.revokeObjectURL(url);
+    if (clip) { closeVideo(clip.video); URL.revokeObjectURL(clip.url); }
     const code = err instanceof CantRead ? err.code : 'other';
     if (code !== 'cancelled') console.error(err);
     if (history.state?.walk) history.replaceState(null, '');

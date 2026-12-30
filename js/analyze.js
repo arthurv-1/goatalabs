@@ -1,6 +1,7 @@
 // Runs the whole analysis on one video.
 // onProgress(part, share, info): part is load, speed, track, shoes or measure; share runs 0 to 1.
-import { openVideo, seek, trackVideo } from './pose.js';
+import { openVideo, seek } from './open.js';
+import { trackVideo } from './pose.js';
 import { cleanLegs, dropGlitches, median } from './legs.js';
 import { findFacing, findRuns, followLegs, findWay, settleSteps, rad } from './path.js';
 import { createFootFinder } from './foot.js';
@@ -17,8 +18,9 @@ const QUICK = [0.3, 0.62]; // the same for somebody who runs
 const FIT = 0.5;          // a shoe that covers its outline worse than this wasn't a shoe
 const UNSURE = 15; // degrees. When two very different angles cover the outline equally well, the step says nothing
 
-export async function analyze(url, onProgress, signal) {
-  const video = await openVideo(url);
+// `video` is the clip if it is open already.
+export async function analyze(url, onProgress, signal, video) {
+  video ??= await openVideo(url);
   if (!Number.isFinite(video.duration) || video.duration < 1) throw new CantRead('short');
   const button = watchButton(video), often = (i, n, fps) => { if (i % Math.max(1, Math.round(fps / 10), Math.ceil(n / 150)) === 0) button.look(i); };
   const track = await trackVideo(video, (share, part, info) => onProgress(part, share, info), signal, often), { frames, fps } = track, count = frames.length;

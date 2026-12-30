@@ -1,6 +1,6 @@
 // Makes the breakdown video: the clip in slow motion, freezing at each telling moment to explain it.
 // Every frame is drawn and encoded on this device, then handed over as an MP4.
-import { openVideo, seek } from './pose.js';
+import { closeVideo, openVideo, seek } from './open.js';
 import { CantRead, stopIf } from './errors.js';
 import { TRAITS, traitScore } from './score.js';
 import { SIDE, LABEL, lower, out, explain } from './words.js';
@@ -99,7 +99,7 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     muxer.finalize(); onProgress(1);
     return new Blob([muxer.target.buffer], { type: 'video/mp4' });
   } catch (err) { throw err instanceof CantRead ? err : new CantRead('movie', err); }
-  finally { if (enc.state !== 'closed') enc.close(); video.removeAttribute('src'); video.load(); }
+  finally { if (enc.state !== 'closed') enc.close(); closeVideo(video); }
 }
 
 // The closing card: overall score, label, and where every part landed.

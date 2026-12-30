@@ -1,5 +1,5 @@
 // The video player: the picture, the line for whichever part is picked, moving through the clip, and fixing a line.
-import { seek } from './pose.js';
+import { seek } from './open.js';
 import { lineAngle, regrade, looksLikeFoot } from './score.js';
 import { $, el, SIDE, TRAIT, ICONS, say, brief, out } from './words.js';
 import { tint } from './spectrum.js';
