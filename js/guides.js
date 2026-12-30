@@ -36,6 +36,13 @@ function drift(A) {
   for (let i = 1; i < n; i++) { const m = mean(i); out.push({ x: out[i - 1].x + m.x, y: out[i - 1].y + m.y }); }
   floors.set(A, out); return out;
 }
+// How far a line on the floor has moved in the picture since its own frame. While its foot stands on it, it stays with that
+// foot. Before and after that it goes along with the floor.
+function slide(A, r, i) {
+  let from = r.frame, to = r.frame; for (const s of A.segs) if (s.foot === r.foot && s.step === r.step && (s.phase === 'land' || s.phase === 'load')) { from = Math.min(from, s.from); to = Math.max(to, s.to); }
+  const j = Math.min(to, Math.max(from, i)), d = drift(A), at = k => mid(A.legs[r.foot][k].heel, A.legs[r.foot][k].toe), a = at(r.frame), b = at(j);
+  return { x: b.x - a.x + d[i].x - d[j].x, y: b.y - a.y + d[i].y - d[j].y };
+}
 const beyond = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
 
 export function shape(A, r, line = r.line) {
@@ -56,7 +63,7 @@ function trunk(A, i, foot) {
 export function follow(A, r, i) {
   const off = Math.abs(i - r.frame), own = shape(A, r), l = A.legs[r.foot][i], was = A.legs[r.foot][r.frame]; if (!off) return { ...own, show: 1 };
   const by = (d, m) => { const go = p => ({ ...p, x: p.x + d.x, y: p.y + d.y }); return { ...m, ref: m.ref.map(go), line: m.line.map(go), area: m.area.map(go), tag: m.tag && go(m.tag), aim: go(m.aim) }; }, late = off / A.fps;
-  if (r.trait === 'foot') { const d = drift(A); return { ...by({ x: d[i].x - d[r.frame].x, y: d[i].y - d[r.frame].y }, own), show: 1 }; }
+  if (r.trait === 'foot') return { ...by(slide(A, r, i), own), show: 1 };
   if (r.trait === 'flick') return { ...by({ x: l.ankle.x - was.ankle.x, y: l.ankle.y - was.ankle.y }, own), show: Math.max(0, 1 - late / 0.07) };
   if (r.trait === 'knee') return { ...own, ref: [l.hip, l.ankle], line: [l.hip, l.knee, l.ankle], area: [l.hip, l.knee, l.ankle], aim: l.knee, show: 1 };
   return A.frames[i].pts ? { ...trunk(A, i, r.foot), show: Math.max(0, 1 - Math.max(0, late - 0.12) / 0.12) } : { ...own, show: 0 };

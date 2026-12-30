@@ -49,6 +49,8 @@ async function score(url, onProgress, signal, video, pics) {
     parts.push({ ...leg, from, to, n: cut.length, way, legs: cleanLegs(leg.P), looks: [], air: [] });
   }
   if (!parts.length) throw new CantRead(whole ? 'steps' : why);
+  // From here on every picture has left and right sorted out, also for whatever is drawn on it later.
+  for (const p of parts) p.P.forEach((pts, i) => { if (pts) frames[i + p.from].pts = pts; });
 
   // Outline a foot only in the pictures that need it: a few while it is flat, and, unless seen from the side, while its heel flicks up.
   const jobs = new Map(), feet = frames.map(() => ({}));
