@@ -2,13 +2,13 @@
 // moves with it, so an edge that never moves isn't part of the scene. A foot behind a caption can't be measured.
 const LONG = 256, STRONG = 60, STEADY = 42; // pixels along the longer side, and how sharp an edge is
 
-export function watchCover(video) {
-  const W = video.videoWidth, H = video.videoHeight, k = LONG / Math.max(W, H), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k)), n = w * h;
+export function watchCover(W, H) {
+  const k = LONG / Math.max(W, H), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k)), n = w * h;
   const g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }), weakest = new Float32Array(n).fill(Infinity), way = new Float32Array(6 * n), sum = new Float32Array(n), bright = new Uint8Array(n); let seen = 0, usual = 0;
   return {
-    // Takes one more look at the picture the video shows right now.
-    look() {
-      g.drawImage(video, 0, 0, w, h); const { data: d } = g.getImageData(0, 0, w, h); seen++;
+    // Takes one more look at a picture of the video.
+    look(picture) {
+      g.drawImage(picture, 0, 0, w, h); const { data: d } = g.getImageData(0, 0, w, h); seen++;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = y * w + x, q = 4 * i; bright[i] = Math.max(bright[i], d[q], d[q + 1], d[q + 2]);
         if (x < 1 || y < 1 || x > w - 2 || y > h - 2) { weakest[i] = 0; continue; }

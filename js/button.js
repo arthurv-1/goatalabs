@@ -3,14 +3,14 @@
 // goes away at once.
 const SIDE = 60, SHARE = 0.32, STRONG = 40, INNER = 11, OUTER = 14, ASIDE = 15, MIRROR = 0.75; // cells, and the part of the video they cover
 
-export function watchButton(video) {
-  const W = video.videoWidth, H = video.videoHeight, size = SHARE * Math.min(W, H), unit = size / SIDE, X = (W - size) / 2, Y = (H - size) / 2;
+export function watchButton(W, H) {
+  const size = SHARE * Math.min(W, H), unit = size / SIDE, X = (W - size) / 2, Y = (H - size) / 2;
   const g = new OffscreenCanvas(SIDE, SIDE).getContext('2d', { willReadFrequently: true }), looks = [], half = (SIDE - 1) / 2, col = i => i % SIDE - half, row = i => Math.floor(i / SIDE) - half;
   const same = (a, b) => { const d = Math.abs(a - b); return a && b && (d < 2 || d > 14); };
   return {
-    // Takes a look at the picture the video shows right now, which is number `at`. It keeps which way every sharp edge faces.
-    look(at) {
-      g.drawImage(video, X, Y, size, size, 0, 0, SIDE, SIDE); const { data: d } = g.getImageData(0, 0, SIDE, SIDE), way = new Uint8Array(SIDE * SIDE), lum = i => 0.3 * d[4 * i] + 0.6 * d[4 * i + 1] + 0.1 * d[4 * i + 2];
+    // Takes a look at picture number `at`, which is `k` times the size of the video. It keeps which way every sharp edge faces.
+    look(at, picture, k) {
+      g.drawImage(picture, X * k, Y * k, size * k, size * k, 0, 0, SIDE, SIDE); const { data: d } = g.getImageData(0, 0, SIDE, SIDE), way = new Uint8Array(SIDE * SIDE), lum = i => 0.3 * d[4 * i] + 0.6 * d[4 * i + 1] + 0.1 * d[4 * i + 2];
       for (let y = 1; y < SIDE - 1; y++) for (let x = 1; x < SIDE - 1; x++) { const i = y * SIDE + x, a = lum(i + 1) - lum(i - 1), b = lum(i + SIDE) - lum(i - SIDE); if (Math.hypot(a, b) > STRONG) way[i] = 1 + Math.round((Math.atan2(b, a) + Math.PI) / (Math.PI / 8)) % 16; }
       looks.push({ at, way });
     },

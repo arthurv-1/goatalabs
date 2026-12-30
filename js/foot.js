@@ -4,6 +4,8 @@ import { loadModels, build } from './models.js';
 import { GRID, lookAt } from './shoe.js';
 const SIZE = 384;   // pixels per side of the zoomed picture of one foot
 
+// `source` is always { picture, k }: a picture, and its size compared to the video.
+export const SHARP = SIZE; // pixels that two shins should have in it
 export async function createFootFinder() {
   const { lib, files, shoes } = await loadModels();
   const seg = await build(lib.InteractiveSegmenter, files, {
@@ -14,10 +16,10 @@ export async function createFootFinder() {
 
   // Outlines whatever is under each point, in a picture around `at` that reaches `reach` shins to each side. `leg` says whether
   // it holds the ankle. One that doesn't, or covers most of the picture, may have grabbed the ground. `fine` adds a sharper edge.
-  const outlines = (source, own, shank, points, { x: cx, y: cy }, reach, fine) => {
+  const outlines = ({ picture, k }, own, shank, points, { x: cx, y: cy }, reach, fine) => {
     const R = shank * reach, masks = [];
     g.fillStyle = '#777'; g.fillRect(0, 0, SIZE, SIZE);
-    g.drawImage(source, cx - R, cy - R, 2 * R, 2 * R, 0, 0, SIZE, SIZE);
+    g.drawImage(picture, (cx - R) * k, (cy - R) * k, 2 * R * k, 2 * R * k, 0, 0, SIZE, SIZE);
     for (const p of points) {
       const kp = { x: Math.min(0.99, Math.max(0.01, (p.x - cx + R) / (2 * R))), y: Math.min(0.99, Math.max(0.01, (p.y - cy + R) / (2 * R))) };
       const res = seg.segment(canvas, { keypoint: kp }), m = res.confidenceMasks[res.confidenceMasks.length - 1];

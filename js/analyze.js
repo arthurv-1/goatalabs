@@ -1,10 +1,11 @@
 // Runs the whole analysis on one video.
 // onProgress(part, share, info): part is load, speed, track, shoes or measure; share runs 0 to 1.
-import { openVideo, seek } from './open.js';
+import { openVideo } from './open.js';
+import { openFrames } from './frames.js';
 import { trackVideo } from './pose.js';
 import { cleanLegs, dropGlitches, median } from './legs.js';
 import { findFacing, findRuns, followLegs, findWay, settleSteps, rad } from './path.js';
-import { createFootFinder } from './foot.js';
+import { createFootFinder, SHARP } from './foot.js';
 import { prepare, cameraHeight, learnShoe, readStep, forget } from './shoe.js';
 import { hang, forget as forgetAir } from './air.js';
 import { findPhases } from './gait.js';
@@ -19,12 +20,17 @@ const FIT = 0.5;          // a shoe that covers its outline worse than this wasn
 const WORSE = 0.15, ALONE = 0.75; // nor was one that fits this much worse than the clip's good steps, or worse than this without others to compare
 const UNSURE = 15; // degrees. When two very different angles cover the outline equally well, the step says nothing
 
-// `video` is the clip if it is open already.
-export async function analyze(url, onProgress, signal, video) {
+// `video` is the clip if it is open already, `file` the file it came from.
+export async function analyze(url, onProgress, signal, video, file) {
   video ??= await openVideo(url);
   if (!Number.isFinite(video.duration) || video.duration < 1) throw new CantRead('short');
-  const button = watchButton(video), often = (i, n, fps) => { if (i % Math.max(1, Math.round(fps / 10), Math.ceil(n / 150)) === 0) button.look(i); };
-  const track = await trackVideo(video, (share, part, info) => onProgress(part, share, info), signal, often), { frames, fps } = track, count = frames.length;
+  const pics = await openFrames(video, file);
+  try { return await score(url, onProgress, signal, video, pics); } finally { pics.close(); }
+}
+
+async function score(url, onProgress, signal, video, pics) {
+  const button = watchButton(pics.W, pics.H), often = (picture, i, n, fps) => { if (i % Math.max(1, Math.round(fps / 10), Math.ceil(n / 150)) === 0) button.look(i, picture, pics.k); };
+  const track = await trackVideo(video, pics, (share, part, info) => onProgress(part, share, info), signal, often), { frames, fps } = track, count = frames.length;
   dropGlitches(frames);
   const found = frames.filter(f => f.pts);
   if (found.length < 0.5 * fps) throw new CantRead('nobody');
@@ -52,16 +58,18 @@ export async function analyze(url, onProgress, signal, video) {
     landings.forEach((l, k) => { for (let i = Math.max(0, Math.ceil(l.i + flat[0] * step)); i <= Math.min(p.n - 1, l.i + flat[1] * step); i += by) want(p, i, { foot: l.foot, k }); });
     if (Math.abs(Math.cos(rad(way.deg))) > SEEN.flick - 0.05) for (const l of steps) for (let i = Math.max(0, Math.round(l.i + FLICK[0] * step)); i <= Math.min(p.n - 1, Math.round(l.i + FLICK[1] * step)); i += by > 2 ? 2 : 1) want(p, i, { foot: l.foot, air: (i - l.i) / step });
   }
-  const watch = watchCover(video), finder = await createFootFinder(), list = [...jobs].sort((a, b) => a[0] - b[0]), AT = { L: [25, 27, 29, 31], R: [26, 28, 30, 32] };
+  pics.sharpen(2 * Math.min(...parts.flatMap(p => p.size.filter(Number.isFinite))), 1.25 * SHARP);
+  const watch = watchCover(pics.W, pics.H), finder = await createFootFinder(), list = [...jobs].sort((a, b) => a[0] - b[0]), AT = { L: [25, 27, 29, 31], R: [26, 28, 30, 32] };
   const seen = (p, i, f) => Object.fromEntries(['knee', 'ankle', 'heel', 'toe'].map((name, q) => [name, p.P[i][AT[f][q]]])), other = f => f === 'L' ? 'R' : 'L';
   try {
-    for (const [n, [at, todo]] of list.entries()) {
+    let n = -1;
+    for await (const picture of pics.all(list.map(([at]) => frames[at].t))) {
       stopIf(signal);
-      await seek(video, frames[at].t);
-      if (n % Math.ceil(list.length / 40) === 0) watch.look();
+      const [at, todo] = list[++n], source = { picture, k: pics.k };
+      if (n % Math.ceil(list.length / 40) === 0) watch.look(picture);
       for (const { p, i, foot, k, air } of todo) {
-        if (air) p.air.push({ foot, i, t: air, look: finder.lifted(video, seen(p, i, foot), seen(p, i, other(foot)), p.size[i]) });
-        else { const look = finder.planted(video, seen(p, i, foot), seen(p, i, other(foot)), p.size[i]); if (look) p.looks.push({ look, foot, k, i, at, part: parts.indexOf(p) }); }
+        if (air) p.air.push({ foot, i, t: air, look: finder.lifted(source, seen(p, i, foot), seen(p, i, other(foot)), p.size[i]) });
+        else { const look = finder.planted(source, seen(p, i, foot), seen(p, i, other(foot)), p.size[i]); if (look) p.looks.push({ look, foot, k, i, at, part: parts.indexOf(p) }); }
       }
       onProgress('shoes', (n + 1) / list.length);
     }
@@ -119,5 +127,5 @@ export async function analyze(url, onProgress, signal, video) {
   const used = { whole, why, runs: parts.map(({ from, to }) => ({ from, to })), seconds: parts.reduce((a, p) => a + p.n, 0) / fps, steps: parts.reduce((a, p) => a + p.landings.length, 0) };
   // The picture without its black bars, unless that leaves next to nothing, as in a very dark video.
   const { x, y, r, b } = cover.view, inner = r - x > 0.25 * track.W && b - y > 0.25 * track.H ? { x, y, r, b } : { x: 0, y: 0, r: track.W, b: track.H };
-  return { ...track, inner, url, video, legs, segs, feet, heading, readings: settle(readings), pace, slowed, used, squash: i => Math.max(0.1, Math.sin(rad(part(i).way.cam.at))), shoe: { long: shoe.long, slim: shoe.slim, tall: shoe.tall, score: shoe.score } };
+  return { ...track, inner, url, video, straight: pics.straight, legs, segs, feet, heading, readings: settle(readings), pace, slowed, used, squash: i => Math.max(0.1, Math.sin(rad(part(i).way.cam.at))), shoe: { long: shoe.long, slim: shoe.slim, tall: shoe.tall, score: shoe.score } };
 }

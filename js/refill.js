@@ -19,8 +19,8 @@ function body(pts) {
 }
 
 // `look(draw, height)` tracks one drawn picture and gives back everyone found in it.
-export async function refill(video, frames, seek, look, onEach, stop) {
-  const n = frames.length, W = video.videoWidth, H = video.videoHeight, all = frames.map(f => body(f.pts)), usual = median(all.filter(Boolean).map(b => b.leg));
+export async function refill(pics, frames, look, onEach, stop) {
+  const n = frames.length, { W, H } = pics, times = frames.map(f => f.t), all = frames.map(f => body(f.pts)), usual = median(all.filter(Boolean).map(b => b.leg));
   if (!Number.isFinite(usual)) return 0;
   // A good frame agrees with its neighbours about size and place.
   const good = all.map((b, i) => {
@@ -37,8 +37,7 @@ export async function refill(video, frames, seek, look, onEach, stop) {
   if (!lost.length) return 0;
 
   const k = LEG / usual, w = Math.round(W * k), h = Math.round(H * k), small = new OffscreenCanvas(w, h), sg = small.getContext('2d', { willReadFrequently: true }), room = Math.round(0.75 * H); sg.imageSmoothingQuality = 'high';
-  const shot = async i => { stop(); await seek(video, frames[i].t); sg.drawImage(video, 0, 0, w, h); return sg.getImageData(0, 0, w, h).data; };
-  const full = new OffscreenCanvas(W, H), fg = full.getContext('2d');
+  let now = null; const shot = async (i, dir) => { stop(); now = await pics.at(times, i, dir); sg.drawImage(now, 0, 0, w, h); return sg.getImageData(0, 0, w, h).data; };
   let done = 0; const jobs = [];
   for (const g of lost) {
     // Follow the hips from both ends of the gap, and use whichever end is nearer.
@@ -50,8 +49,8 @@ export async function refill(video, frames, seek, look, onEach, stop) {
   }
   const total = jobs.reduce((s, { g }) => s + g.to - g.from + 1, 0), found = new Map();
   for (const { g, dir, a } of jobs) {
-    const b0 = good[a], old = await shot(a), rx = Math.round(PATCH.x * LEG), up = Math.round(PATCH.up * LEG), dn = Math.round(PATCH.down * LEG), tw = 2 * rx + 1, th = up + dn + 1;
-    fg.drawImage(video, 0, 0, W, H); const keep = await createImageBitmap(full);
+    const b0 = good[a], old = await shot(a, dir), rx = Math.round(PATCH.x * LEG), up = Math.round(PATCH.up * LEG), dn = Math.round(PATCH.down * LEG), tw = 2 * rx + 1, th = up + dn + 1;
+    const keep = await createImageBitmap(now);
     const cut = (d, cx, cy) => { const t = new Float32Array(tw * th * 3).fill(NaN); for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const X = cx - rx + x, Y = cy - up + y; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; for (let c = 0; c < 3; c++) t[(y * tw + x) * 3 + c] = d[(Y * w + X) * 4 + c]; } return t; };
     // How alike two pieces are, from -1 to 1, on the part that is inside the picture.
     const alike = (t, d, cx, cy) => {
@@ -62,7 +61,7 @@ export async function refill(video, frames, seek, look, onEach, stop) {
     let at = { x: Math.round(b0.hip.x * k), y: Math.round(b0.hip.y * k) }, v = { x: 0, y: 0 }, first = cut(old, at.x, at.y), last = first, leg = b0.leg;
     const end = dir > 0 ? g.to : g.from;
     for (let i = a + dir; dir > 0 ? i <= end : i >= end; i += dir) {
-      const d = await shot(i); let best = { s: -2 };
+      const d = await shot(i, dir); let best = { s: -2 };
       if (good[i]) best = { s: 1, x: Math.round(good[i].hip.x * k), y: Math.round(good[i].hip.y * k) };
       else for (let y = -REACH; y <= REACH; y++) for (let x = -REACH; x <= REACH; x++) {
         const cx = at.x + Math.round(v.x) + x, cy = at.y + Math.round(v.y) + y, s = 0.6 * alike(last, d, cx, cy) + 0.4 * alike(first, d, cx, cy) - 0.0006 * (x * x + y * y);
@@ -73,7 +72,7 @@ export async function refill(video, frames, seek, look, onEach, stop) {
       v = { x: 0.5 * (best.x - at.x) + 0.5 * v.x, y: 0.5 * (best.y - at.y) + 0.5 * v.y }; at = { x: best.x, y: best.y }; last = cut(d, at.x, at.y);
       if (good[i]) { leg = good[i].leg; continue; }
       const dx = at.x / k - b0.hip.x, dy = at.y / k - b0.hip.y;
-      const people = look(g2 => { g2.fillStyle = '#777'; g2.fillRect(0, 0, W, H + room); g2.drawImage(keep, dx, dy + room); g2.drawImage(video, 0, room, W, H); }, H + room)
+      const people = look(g2 => { g2.fillStyle = '#777'; g2.fillRect(0, 0, W, H + room); g2.drawImage(keep, dx, dy + room, W, H); g2.drawImage(now, 0, room, W, H); }, H + room)
         .map(({ pts, w }) => ({ pts: pts.map(p => ({ ...p, y: p.y - room })), w })).map(p => ({ ...p, b: body(p.pts) })).filter(q => q.b && Math.hypot(q.b.hip.x - at.x / k, q.b.hip.y - at.y / k) < 0.3 * leg && q.b.leg > 0.7 * leg && q.b.leg < 1.45 * leg);
       if (!people.length) continue;
       const p = people[0], far = Math.abs(i - a), was = found.get(i);

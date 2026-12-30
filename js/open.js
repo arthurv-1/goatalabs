@@ -53,15 +53,15 @@ export function closeVideo(v) { if (!v) return; v.pause(); v.removeAttribute('sr
 // Opens the file somebody picked. If the browser can't get into the file itself, a copy in memory often does work.
 export async function openClip(file, { tapped, signal } = {}) {
   let url = URL.createObjectURL(file);
-  try { return { url, video: await openVideo(url, { tapped, signal }) }; }
+  try { return { url, file, video: await openVideo(url, { tapped, signal }) }; }
   catch (err) {
     URL.revokeObjectURL(url);
     if (err.code !== 'slow' && err.code !== 'format') throw err;
     const copy = err.code === 'slow' && file.size <= COPY; let bytes;
     try { bytes = await (copy ? file : file.slice(0, 1024)).arrayBuffer(); } catch (e) { throw new CantRead('unread', e); }
     stopIf(signal); if (!copy) throw err;
-    url = URL.createObjectURL(new Blob([bytes], { type: file.type || 'video/mp4' }));
-    try { return { url, video: await openVideo(url, { signal }) }; } catch (e) { URL.revokeObjectURL(url); throw e; }
+    file = new Blob([bytes], { type: file.type || 'video/mp4' }); url = URL.createObjectURL(file);
+    try { return { url, file, video: await openVideo(url, { signal }) }; } catch (e) { URL.revokeObjectURL(url); throw e; }
   }
 }
 

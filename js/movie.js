@@ -1,7 +1,8 @@
 // Makes the breakdown video: the clip in slow motion. At each telling moment it stops, explains it, rewinds a little and plays
 // it once more before it goes on. The lines and the dimmed surroundings belong to the stop: the replay is plain footage.
 // Every frame is drawn and encoded on this device, then handed over as an MP4.
-import { closeVideo, openVideo, seek } from './open.js';
+import { closeVideo, openVideo } from './open.js';
+import { openFrames } from './frames.js';
 import { CantRead, stopIf } from './errors.js';
 import { TRAITS, traitScore } from './score.js';
 import { LABEL, partName, out, angle, explain } from './words.js';
@@ -44,7 +45,7 @@ export async function makeMovie(A, result, { onProgress, signal }) {
   const { e: enc, name } = await encoder((chunk, meta) => muxer.addVideoChunk(chunk, meta), err => { broke = err; });
   muxer = new lib.Muxer({ target: new lib.ArrayBufferTarget(), video: { codec: name, width: W, height: H }, fastStart: 'in-memory' });
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { alpha: false });
-  const video = await openVideo(A.url);
+  const video = await openVideo(A.url), pics = await openFrames(video, A.file), times = A.frames.map(f => f.t);
 
   try {
     // --- Plan every frame first, so progress is honest ---
@@ -72,10 +73,10 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     const index = t => { let i = Math.round(t * A.fps); i = clamp(i, 0, count - 1); while (i > 0 && A.frames[i].t > t + 1e-6) i--; while (i < count - 1 && A.frames[i + 1].t <= t + 1e-6) i++; return i; };
     // What to look at around a moment, without the small shakes.
     const steady = (m, i) => { let x = 0, y = 0, n = 0; for (let j = Math.max(0, i - 2); j <= Math.min(count - 1, i + 2); j++) { const { aim } = follow(A, m.r, j); x += aim.x; y += aim.y; n++; } return { x: x / n, y: y / n }; };
-    let at = -1;
+    pics.sharpen(w0 * 0.42, W, 0.6); let at = -1, shown = null;
     const picture = async (i, win) => {
-      if (i !== at) { await seek(video, A.frames[i].t); at = i; }
-      const k = W / win.w; g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(video, 0, 0, A.W, A.H); return k;
+      if (i !== at) { shown = await pics.at(times, i, i < at ? -1 : 1); at = i; }
+      const k = W / win.w; g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(shown, 0, 0, A.W, A.H); return k;
     };
 
     // Picks the camera's place for a moment together with the place for its words: next to the drawing, where they cover as
@@ -101,7 +102,7 @@ export async function makeMovie(A, result, { onProgress, signal }) {
       const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(now.aim), color = verdictColor(m.r.score);
       g.setTransform(1, 0, 0, 1, 0, 0);
       if (f.lit > 0) {
-        const who = await person(A, video, i), cut = now.flat ? await cutout(A, video, i, m.r.foot) : null, t = part(h, 0.25, 1.15);
+        const who = await person(A, shown, i), cut = now.flat ? await cutout(A, shown, i, m.r.foot) : null, t = part(h, 0.25, 1.15);
         dim(g, on, who, aim, DIM * z * f.lit);
         g.save(); g.globalAlpha = now.show * (1 - f.leave) * f.lit; marks(g, now, on, color, 8, t, cut); degrees(g, now, on, angle(m.t.id, m.r.v), 58, t, ROOM, m); g.restore();
       }
@@ -120,7 +121,7 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     muxer.finalize(); onProgress(1);
     return new Blob([muxer.target.buffer], { type: 'video/mp4' });
   } catch (err) { throw err instanceof CantRead ? err : new CantRead('movie', err); }
-  finally { if (enc.state !== 'closed') enc.close(); closeVideo(video); }
+  finally { if (enc.state !== 'closed') enc.close(); pics.close(); closeVideo(video); }
 }
 
 // The closing card: overall score, label, and where every part landed.

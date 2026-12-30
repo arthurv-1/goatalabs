@@ -3,6 +3,7 @@ import { $, ERRORS, LABEL } from './words.js';
 import { S } from './state.js';
 import { analyze } from './analyze.js';
 import { openClip, openVideo, closeVideo } from './open.js';
+import { how } from './frames.js';
 import { CantRead } from './errors.js';
 import { TERMS, verdict } from './score.js';
 import * as player from './player.js';
@@ -57,29 +58,39 @@ addEventListener('drop', e => {
 // --- Waiting -----------------------------------------------------------------
 const PARTS = {
   open: ['Opening the video', 0, 0], load: ['Downloading the tracker', 0, 0], speed: ['Checking how fast the walk plays', 0, 0.02],
-  track: ['Following the body', 0.02, 0.36], refill: ['Finding the legs again', 0.36, 0.4], shoes: ['Outlining each foot', 0.4, 0.95], measure: ['Measuring each step', 0.95, 1],
+  track: ['Following the body', 0.02, 0.45], refill: ['Finding the legs again', 0.45, 0.52], shoes: ['Outlining each foot', 0.52, 0.8], measure: ['Measuring each step', 0.8, 1],
 };
 // How long is left, from how fast the last few pictures went. The first ones are far slower, because the phone or computer is
 // still warming up, and now and then one hangs. The middle one of the recent times ignores both.
 export function clock() {
-  let last = null, pace = [], shown = NaN;
+  let last = null, pace = [], shown = NaN, cold = 4;
   return {
     next() { last = null; pace = []; },
     // `share` is how much of this part is done, `more` how long everything after it takes, in times this part.
     left(share, more, now = performance.now()) {
-      if (last && share > last.share) pace.push((now - last.now) / 1000 / (share - last.share));
+      if (last && share > last.share && cold-- <= 0) pace.push((now - last.now) / 1000 / (share - last.share));
       last = { share, now }; if (pace.length > 24) pace.shift();
       if (pace.length < 8) return shown;
       const left = [...pace].sort((x, y) => x - y)[pace.length >> 1] * (1 - share + more);
-      return shown = Number.isFinite(shown) ? shown + (left - shown) * 0.15 : left;
+      return shown = Number.isFinite(shown) ? shown + (left - shown) * (pace.length < 24 ? 0.5 : 0.15) : left; // a first guess may still be far off
     },
   };
 }
 export const inWords = left => !Number.isFinite(left) ? 'Warming up' : left > 100 ? `About ${Math.round(left / 60)} minutes left` : left > 50 ? 'About a minute left' : left > 12 ? `About ${Math.ceil(left / 10) * 10} seconds left` : 'A few seconds left';
-function waiting() {
+// With ?speed behind the address, the bottom of the page says how long every part took, so a screenshot shows what is slow.
+const speed = new URLSearchParams(location.search).has('speed') ? document.querySelector('footer').appendChild(document.createElement('p')) : null;
+function stopwatch(video) {
+  const spent = {}; let part = 'open', from = performance.now(), told = 0;
+  return (id, share) => {
+    const now = performance.now(); spent[part] = (spent[part] ?? 0) + now - from; from = now; part = id; if (!speed || id !== 'end' && now - told < 500) return; told = now;
+    const v = video(); speed.textContent = `Speed: ${Object.entries(spent).map(([k, ms]) => `${k} ${(ms / 1000).toFixed(1)} s`).join(', ')}. Now ${id} ${Math.round(share * 100)}%. ${how.text}. ${v ? `${v.videoWidth}x${v.videoHeight}, ${v.duration.toFixed(1)} s` : ''}`;
+  };
+}
+function waiting(watch) {
   const time = clock(); let part = '', told = 0;
   $('bar').value = 0;
   const paint = (id, share, info) => {
+    watch(id, share);
     const [name, from, to] = PARTS[id];
     if (id !== part) { part = id; time.next(); $('stageName').textContent = name; $('stageNote').textContent = id === 'speed' ? 'This is a longer clip, so this takes a few extra seconds.' : ''; announce(name); }
     const loading = id === 'load', all = loading ? share : from + (to - from) * share;
@@ -107,11 +118,12 @@ async function run(file, tapped = false) {
   control = new AbortController();
   show('working'); $('stageName').focus({ preventScroll: true });
   // Opening starts right away, because after a press a phone allows a video to play only for a moment.
-  const { signal } = control, paint = waiting(), opening = openClip(file, { tapped, signal }), before = S.A; let clip = null, lock = null;
+  let clip = null, lock = null;
+  const { signal } = control, watch = stopwatch(() => clip?.video), paint = waiting(watch), opening = openClip(file, { tapped, signal }), before = S.A;
   try {
     [clip, lock] = await Promise.all([opening, awake()]);
-    const { url, video } = clip, A = await analyze(url, paint, signal, video);
-    A.thumbs = await openVideo(url).catch(() => video); // a second copy, so step pictures never move the player
+    const { url, video } = clip, A = await analyze(url, paint, signal, video, clip.file);
+    A.file = clip.file; A.thumbs = await openVideo(url).catch(() => video); // a second copy, so step pictures never move the player
     S.A = A; S.trait = S.pinned = S.edit = null; S.wide = false; S.frame = 0;
     report.draw();
     if (before) { closeVideo(before.video); closeVideo(before.thumbs); URL.revokeObjectURL(before.url); }
@@ -124,7 +136,7 @@ async function run(file, tapped = false) {
     if (code !== 'cancelled') console.error(err);
     if (history.state?.walk) history.replaceState(null, '');
     code === 'cancelled' ? (openStart(), announce('Cancelled.')) : fail(code);
-  } finally { lock?.release().catch(() => {}); }
+  } finally { watch('end', 1); lock?.release().catch(() => {}); }
 }
 
 function fail(code) {

@@ -12,12 +12,12 @@ const mix = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
 
 const kept = new WeakMap(), MOST = 50; // the latest cutouts of every clip, so going back over a step doesn't make them again
 const keep = (own, key, got) => { own.set(key, got); if (own.size > MOST) own.delete(own.keys().next().value); return got; };
-// `source` has to show frame `i`. Gives a see-through picture and where it goes in the video, or nothing if it can't be made.
+// `source` is the video or a picture of it, of any size, and has to show frame `i`. Gives a see-through picture and where it goes in the video, or nothing if it can't be made.
 export async function cutout(A, source, i, foot) {
   const own = kept.get(A) ?? kept.set(A, new Map()).get(A), key = i + foot, p = A.frames[i].pts; if (own.has(key)) return own.get(key);
   const t = await open(); if (!t || !p) return null;
   const { canvas, g, seg } = t, a = A.legs[foot][i], b = A.legs[foot === 'L' ? 'R' : 'L'][i], [heel, toe] = foot === 'L' ? [p[29], p[31]] : [p[30], p[32]], c = mix(a.knee, a.ankle, 0.5), R = REACH * A.legs.size[i];
-  g.fillStyle = '#777'; g.fillRect(0, 0, SIZE, SIZE); g.drawImage(source, 0, 0, source.videoWidth, source.videoHeight, (R - c.x) / (2 * R) * SIZE, (R - c.y) / (2 * R) * SIZE, A.W / (2 * R) * SIZE, A.H / (2 * R) * SIZE);
+  g.fillStyle = '#777'; g.fillRect(0, 0, SIZE, SIZE); g.drawImage(source, (R - c.x) / (2 * R) * SIZE, (R - c.y) / (2 * R) * SIZE, A.W / (2 * R) * SIZE, A.H / (2 * R) * SIZE);
   const out = document.createElement('canvas'); out.width = out.height = SIZE; const o = out.getContext('2d'), all = o.createImageData(SIZE, SIZE), within = v => Math.min(0.99, Math.max(0.01, v));
   try {
     for (const q of [mix(a.knee, a.ankle, 0.55), mix(b.knee, b.ankle, 0.55), mix(heel, toe, 0.4)]) {
@@ -42,7 +42,7 @@ export async function person(A, source, i) {
   const whole = around(p.map((_, n) => n), 1), wide = Math.max(Math.abs(p[11].x - p[12].x), Math.abs(p[23].x - p[24].x), 0.5 * S), neck = mix(p[11], p[12], 0.5), hips = mix(p[23], p[24], 0.5), ends = (a, b, k) => [p[a], mix(p[a], p[b], k)];
   // `limbs` is how far the body reaches around its own points: an outline that goes far past it has grabbed the ground.
   const add = (box, limbs, points) => {
-    g.fillStyle = '#777'; g.fillRect(0, 0, SIZE, SIZE); g.drawImage(source, 0, 0, source.videoWidth, source.videoHeight, -box.x / box.size * SIZE, -box.y / box.size * SIZE, A.W / box.size * SIZE, A.H / box.size * SIZE);
+    g.fillStyle = '#777'; g.fillRect(0, 0, SIZE, SIZE); g.drawImage(source, -box.x / box.size * SIZE, -box.y / box.size * SIZE, A.W / box.size * SIZE, A.H / box.size * SIZE);
     const k = PART / box.size; e.clearRect(0, 0, PART, PART); e.lineCap = 'round'; for (const [a, b, w] of limbs) { e.lineWidth = w * k; e.beginPath(); e.moveTo((a.x - box.x) * k, (a.y - box.y) * k); e.lineTo((b.x - box.x) * k + 0.1, (b.y - box.y) * k); e.stroke(); }
     const near = e.getImageData(0, 0, PART, PART).data, all = q.createImageData(PART, PART);
     for (const c of points.filter(c => c.x > 0 && c.y > 0 && c.x < A.W && c.y < A.H)) {
