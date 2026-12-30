@@ -1,5 +1,5 @@
 // Makes the breakdown video: the clip in slow motion. At each telling moment it stops, explains it, rewinds a little and plays
-// it once more before it goes on.
+// it once more before it goes on. The lines and the dimmed surroundings belong to the stop: the replay is plain footage.
 // Every frame is drawn and encoded on this device, then handed over as an MP4.
 import { closeVideo, openVideo, seek } from './open.js';
 import { CantRead, stopIf } from './errors.js';
@@ -12,7 +12,8 @@ import { cutout, person } from './cutout.js';
 
 const MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/+esm';
 const W = 1080, H = 1920, FPS = 30, OUTRO = 5, MOST = 6;
-const HOLD = 1.7, BACK = 0.8, AGAIN = 1.3, LEAVE = 0.45, REWIND = 0.5; // seconds: stopped, rewinding, playing it again, moving on, and how much of the walk is rewound
+const HOLD = 2.4, BACK = 0.8, AGAIN = 1.3, LEAVE = 0.45, REWIND = 0.5; // seconds: stopped, rewinding, playing it again, moving on, and how much of the walk is rewound
+const FADE = 0.3; // seconds the lines and the dimming take to go, just before the rewind
 const TITLE = 58; // size of the name of the body part, next to its score and reason
 // Where the angle and the words may go: clear of the buttons that apps lay over the top, right and bottom edges.
 const ROOM = { x: 60, y: 200, r: W - 60, b: 1560 }, WORDS = { x: 64, y: 220, r: W - 84, b: 1500 };
@@ -52,10 +53,10 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     const real = A.slowed ? clamp(A.pace / 110, 0.05, 1) : 1, slow = (A.srcFps > 45 ? 1 / 4 : 1 / 3) / real, long = end * real > 7, plan = [];
     for (let t = A.frames[0].t, k = 0; t <= end;) {
       if (moments[k] && t >= moments[k].at - 1e-6) {
-        const m = moments[k++], back = m.back = Math.min(REWIND / real, m.at - A.frames[0].t), next = moments[k]?.at ?? end, add = (secs, at, leave = () => 0) => { for (let n = 1, all = Math.round(secs * FPS); n <= all; n++) plan.push({ m, h: ++m.said / FPS, t: at(n / all), leave: leave(n / all) }); };
-        m.said = -1; add(HOLD, () => m.at);
-        if (back > 0.15 / real) { add(BACK, u => m.at - back * glide(u)); add(Math.min(AGAIN, back / slow), u => m.at - back * (1 - u)); } else add(1.3, () => m.at);
-        t = Math.min(m.at + LEAVE * slow, next); add(LEAVE, u => mix(m.at, t, u), u => u); t += 1e-4; continue;
+        const m = moments[k++], back = m.back = Math.min(REWIND / real, m.at - A.frames[0].t), next = moments[k]?.at ?? end, add = (secs, at, lit, leave = () => 0) => { for (let n = 1, all = Math.round(secs * FPS); n <= all; n++) plan.push({ m, h: ++m.said / FPS, t: at(n / all), lit: lit(n / all * secs), leave: leave(n / all) }); };
+        const again = back > 0.15 / real, on = () => 1, off = () => 0; m.said = -1; add(HOLD, () => m.at, again ? s => 1 - part(s, HOLD - FADE, HOLD - 0.05) : on);
+        if (again) { add(BACK, u => m.at - back * glide(u), off); add(Math.min(AGAIN, back / slow), u => m.at - back * (1 - u), off); } else add(1.3, () => m.at, on);
+        t = Math.min(m.at + LEAVE * slow, next); add(LEAVE, u => mix(m.at, t, u), again ? off : on, u => u); t += 1e-4; continue;
       }
       // Long walks pass at normal speed between the parts being explained.
       const fast = long && !moments.some(m => Math.abs(m.at - t) * real < 0.55);
@@ -97,10 +98,13 @@ export async function makeMovie(A, result, { onProgress, signal }) {
         return;
       }
       const { m, h } = f; if (!m.spot) arrange(m); const i = index(f.t), now = follow(A, m.r, i), z = ease(h / 0.55) * (1 - glide(f.leave)), a = base(i), b = focus(m, steady(m, i)), win = { x: mix(a.x, b.x, z), y: mix(a.y, b.y, z), w: mix(a.w, b.w, z) };
-      const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(now.aim), color = verdictColor(m.r.score), who = await person(A, video, i), cut = now.flat ? await cutout(A, video, i, m.r.foot) : null;
+      const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(now.aim), color = verdictColor(m.r.score);
       g.setTransform(1, 0, 0, 1, 0, 0);
-      dim(g, on, who, aim, DIM * z);
-      const t = part(h, 0.25, 1.15); g.save(); g.globalAlpha = now.show * (1 - f.leave); marks(g, now, on, color, 8, t, cut); degrees(g, now, on, angle(m.t.id, m.r.v), 58, t, ROOM, m); g.restore();
+      if (f.lit > 0) {
+        const who = await person(A, video, i), cut = now.flat ? await cutout(A, video, i, m.r.foot) : null, t = part(h, 0.25, 1.15);
+        dim(g, on, who, aim, DIM * z * f.lit);
+        g.save(); g.globalAlpha = now.show * (1 - f.leave) * f.lit; marks(g, now, on, color, 8, t, cut); degrees(g, now, on, angle(m.t.id, m.r.v), 58, t, ROOM, m); g.restore();
+      }
       g.save(); g.globalAlpha = 1 - f.leave; caption(g, m.info, m.size, m.spot, TITLE, color, part(h, 0.45, 0.8)); g.restore();
     }
 

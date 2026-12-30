@@ -26,7 +26,7 @@ It is a static site with no build step, so any static host can serve it. The vid
 - `js/card.js`: the "Save a picture" image
 - `js/movie.js`: the breakdown video: which moments to pause at, the slow motion and the closing card
 - `js/callout.js`: the thin lines, filled areas and caption text shared by the video, the picture and the start page
-- `js/cutout.js`: cuts out the legs and shoes, so what is drawn on the floor runs behind them
+- `js/cutout.js`: cuts out the legs and shoes, so what is drawn on the floor runs behind them, and the whole person, so the surroundings can be dimmed
 - `js/hero.js`, `js/headline.js` and `js/reveal.js`: the trail of light on the start page, the headline that switches between GOATA and WOATA, and fading sections in on scroll
 - `js/man.js` and `model/man.bin`: the hologram man, drawn live so he stays sharp at any zoom. The file holds his body and both walks
 - `stamp.py`: **run `python stamp.py` before every upload.** It makes sure nobody gets a new page with old files
