@@ -1,22 +1,22 @@
 // The video player: the picture, the line for whichever part is picked, moving through the clip, and fixing a line.
 import { seek } from './open.js';
 import { lineAngle, regrade, looksLikeFoot } from './score.js';
-import { $, el, SIDE, TRAIT, ICONS, explain, angle, out } from './words.js';
+import { $, el, TRAIT, ICONS, partName, explain, angle, out } from './words.js';
 import { tint, verdictColor } from './spectrum.js';
-import { stroke, marks, degrees, clamp, mix, ease } from './callout.js';
-import { shape, live, legsAt, perStep } from './guides.js';
-import { cutout } from './cutout.js';
+import { stroke, marks, dim, DIM, degrees, degreeSpot, placeWords, clamp, mix, ease } from './callout.js';
+import { shape, live, legsAt, bodyAt, perStep } from './guides.js';
+import { cutout, person } from './cutout.js';
 import { S } from './state.js';
 
 const canvas = $('view'), g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)');
-let report = null, win = null, tween = null, drawn = 1, began = 0, cut = null, raf = 0, playing = false, seeking = 0;
+let report = null, win = null, tween = null, drawn = 1, began = 0, cut = null, who = null, raf = 0, playing = false, seeking = 0;
 
 const last = () => S.A.frames.length - 1;
 const frameAt = t => Math.min(last(), Math.max(0, Math.floor(t * S.A.fps + 1e-4)));
 
 // --- Which part of the picture to show ------------------------------------------
-// Always fills the frame, whatever shape the clip is. Only the words at the bottom may lift the clip up a little, by `room` of
-// the frame, so they don't land on the feet.
+// Always fills the frame, whatever shape the clip is. Only while a line is being fixed may the clip be lifted up, by `room` of the
+// frame, above the instructions.
 function fit(cx, cy, h, room = 0) {
   const { W, H } = S.A, ar = canvas.width / canvas.height; let w = h * ar;
   if (w > W) { w = W; h = w / ar; } if (h > H) { h = H; w = h * ar; }
@@ -27,16 +27,31 @@ function fit(cx, cy, h, room = 0) {
 function target() {
   const { A } = S, unit = A.legs.size[S.frame] ?? A.legs.shank, line = S.edit && (S.edit.draft ?? S.edit.line);
   if (line) return fit((line.heel.x + line.toe.x) / 2, (line.heel.y + line.toe.y) / 2 + unit * 0.25, unit * 1.9, 0.6); // above the bar with the instructions
-  const band = S.pinned ? ($('cap').offsetHeight + 24) / canvas.clientHeight : 0; // the share of the frame that the words take up
-  if (S.pinned && !S.wide) { const m = shape(A, S.pinned), feet = ['foot', 'flick'].includes(S.pinned.trait), h = unit * m.tall / (feet ? 1 : 1 - band); return fit(m.aim.x, m.aim.y + (feet ? 0 : band * h / 2), h, Math.max(band, feet ? 0.3 : 0)); }
+  if (S.pinned) return arrange();
   // Average nearby frames so the picture glides after the person instead of shaking.
-  let x = 0, y = 0, n = 0;
+  const { x, y } = middle(); return S.wide || !S.trait ? fit(x, y - unit * 0.7, unit * 6.4) : fit(x, y - (S.trait === 'trunk' ? unit * 0.9 : 0), unit * (S.trait === 'trunk' ? 5 : 3.6));
+}
+function middle() {
+  const { A } = S; let x = 0, y = 0, n = 0;
   for (let k = Math.max(0, S.frame - 5); k <= Math.min(last(), S.frame + 5); k++) for (const f of ['L', 'R']) { const l = A.legs[f][k]; x += (l.hip.x + l.ankle.x) / 2; y += (l.hip.y * 0.45 + l.ankle.y * 0.55); n++; }
-  if (S.wide && S.pinned) { // the whole person, with the part it is about above the words
-    const v = fit(x / n, y / n - unit * 0.7 + band * unit * 3.2 / (1 - band), unit * 6.4 / (1 - band), band), h = v.w * canvas.height / canvas.width, low = shape(A, S.pinned).aim.y - (0.9 - band) * h;
-    return low > v.y ? { ...v, y: Math.max(v.y, Math.min(low, A.inner.b - h + band * h)) } : v;
+  return { x: x / n, y: y / n };
+}
+// Picks the view for a reading together with the place for its words: right next to the line, where there is room.
+function arrange() {
+  const { A } = S, r = S.pinned, unit = A.legs.size[S.frame] ?? A.legs.shank, m = shape(A, r), cap = $('cap'), cw = canvas.clientWidth, ch = canvas.clientHeight, dots = bodyAt(A, r.frame), button = $('zoom');
+  const h = unit * m.tall, views = S.wide ? [[fit(middle().x, middle().y - unit * 0.7, unit * 6.4), 0]] : [0, -0.16, 0.16].map(d => [fit(m.aim.x + d * h * cw / ch, m.aim.y, h), Math.abs(d) * 1.5]);
+  let best = null;
+  for (const wide of [0.46, 0.37]) {
+    cap.style.maxWidth = `${clamp(cw * wide, 118, 270)}px`; const w = cap.offsetWidth, tall = cap.offsetHeight;
+    for (const [view, extra] of views) {
+      const k = cw / view.w, on = p => ({ x: (p.x - view.x) * k, y: (p.y - view.y) * k }), boxes = [{ x: button.offsetLeft - 6, y: 0, w: cw, h: button.offsetTop + button.offsetHeight + 6 }];
+      if (m.tag && angle(r.trait, r.v)) { const p = degreeSpot(m, on, 24, room(on, 1, cw, ch)); boxes.push({ x: p.x - 44, y: p.y - 28, w: 88, h: 56 }); }
+      const spot = placeWords(w, tall, { x: 14, y: 12, r: cw - 14, b: ch - 14 }, m, on, dots.map(d => ({ ...on(d), r: d.r * k, w: d.w })), boxes, 18), face = A.frames[r.frame].pts && on(A.frames[r.frame].pts[0]); spot.cost += extra;
+      if (face && face.x > boxes[0].x - 24 && face.y > -10 && face.y < boxes[0].h + 24) spot.cost += 2; // nor the button on their face
+      if (!best || spot.cost < best.cost) best = { ...spot, view, max: cap.style.maxWidth };
+    }
   }
-  return S.wide || !S.trait ? fit(x / n, y / n - unit * 0.7, unit * 6.4) : fit(x / n, y / n - (S.trait === 'trunk' ? unit * 0.9 : 0), unit * (S.trait === 'trunk' ? 5 : 3.6));
+  cap.style.maxWidth = best.max; cap.classList.toggle('end', !best.left); cap.style.left = `${best.x}px`; cap.style.top = `${best.y}px`; return best.view;
 }
 const blend = (a, b, t) => ({ x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), w: mix(a.w, b.w, t) });
 
@@ -55,6 +70,7 @@ function run() { cancelAnimationFrame(raf); const next = now => { step(now); if 
 function step(now) {
   if (tween) { const t = (now - tween.at) / 620; win = blend(tween.a, tween.b, ease(t)); if (t >= 1) tween = null; }
   if (drawn < 1) drawn = clamp((now - began - 120) / 900);
+  $('cap').classList.toggle('on', !tween && drawn > 0.25); // the words wait until the picture has stopped moving
   paint();
 }
 
@@ -66,11 +82,11 @@ export function paint() {
   g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, canvas.width, canvas.height); g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(A.video, 0, 0, A.W, A.H); g.setTransform(1, 0, 0, 1, 0, 0);
   const r = edit ?? S.pinned;
   if (r) {
-    const line = edit?.draft ?? r.line, m = shape(A, r, line), aim = on(m.aim), t = drawn, far = Math.hypot(canvas.width, canvas.height);
-    if (!edit) { const dim = g.createRadialGradient(aim.x, aim.y, far * 0.14, aim.x, aim.y, far * 0.62); dim.addColorStop(0, 'rgb(5 5 6 / 0)'); dim.addColorStop(1, `rgb(5 5 6 / ${0.6 * clamp(t * 2)})`); g.fillStyle = dim; g.fillRect(0, 0, canvas.width, canvas.height); }
+    const line = edit?.draft ?? r.line, m = shape(A, r, line), aim = on(m.aim), t = drawn;
+    if (!edit) dim(g, on, who, aim, DIM * clamp(t * 2.5));
     if (edit?.draft) stroke(g, [line.heel, line.toe].map(on), '#fff', 2.5 * px, 1, [2, 2]);
     else if (edit) marks(g, { ...m, line: [line.heel, line.toe] }, on, verdictColor(r.score), 3 * px);
-    else { inside(on, () => marks(g, m, on, verdictColor(r.score), 3 * px, t, cut)); degrees(g, m, on, angle(r.trait, r.v), 24 * px, t, room(on, px)); }
+    else { inside(on, () => marks(g, m, on, verdictColor(r.score), 3 * px, t, cut)); degrees(g, m, on, angle(r.trait, r.v), 24 * px, t, room(on, px, canvas.width, canvas.height)); }
   } else if (S.trait) inside(on, () => { const legs = legsAt(A, frame); for (const l of live(A, S.trait, frame)) marks(g, l, on, verdictColor(l.score), (l.faint ? 1.5 : 2.5) * px, 1, legs); });
   placeHandles();
   const s = $('scrub'); s.value = frame; s.style.setProperty('--p', last() ? frame / last() : 0); s.setAttribute('aria-valuetext', `${A.frames[frame].t.toFixed(1)} seconds`);
@@ -78,14 +94,14 @@ export function paint() {
 // Nothing is drawn past the edge of the clip.
 function inside(on, draw) { const { x, y, r, b } = S.A.inner, p = on({ x, y }), q = on({ x: r, y: b }); g.save(); g.beginPath(); g.rect(p.x, p.y, q.x - p.x, q.y - p.y); g.clip(); draw(); g.restore(); }
 
-// Where the angle may go: clear of the button at the top and the words at the bottom.
-const room = (on, px) => ({ x: 8 * px, y: (canvas.clientWidth < 500 ? 8 : 62) * px, r: canvas.width - 8 * px, b: Math.min(on({ x: 0, y: S.A.inner.b }).y, canvas.height - ($('cap').offsetHeight + 26) * px) });
+// Where the angle may go: inside the clip and clear of the button at the top.
+const room = (on, px, w, h) => ({ x: 8 * px, y: (canvas.clientWidth < 500 ? 8 : 62) * px, r: w - 8 * px, b: Math.min(on({ x: 0, y: S.A.inner.b }).y, h - 8 * px) });
 
-// What it says over the video: which step, its score, and the reason in one line.
+// What it says next to the line: the score, the body part, and a short reason.
 function caption() {
   const r = S.pinned; if (!r) { $('cap').replaceChildren(); return; }
   const n = el('b', { textContent: out(r.score) }); n.style.color = verdictColor(r.score);
-  $('cap').replaceChildren(el('span', {}, `${TRAIT[r.trait].both ? TRAIT[r.trait].name : `${SIDE[r.foot]} foot, step ${r.num}`} `, n), el('small', { textContent: `${explain(r.trait, r.v, r.grade)}${r.edited ? ' (your line)' : ''}` }));
+  $('cap').replaceChildren(n, el('span', { textContent: partName(r.trait, r.foot) }), el('small', { textContent: `${explain(r.trait, r.v, r.grade)}${r.edited ? ' (your line)' : ''}` }));
 }
 function zoomButton() { $('zoom').hidden = !S.trait; $('zoom').textContent = S.wide ? 'Zoom in' : 'Whole view'; }
 // Where the picked part was measured, as dots over the scrubber.
@@ -103,11 +119,11 @@ async function go(i, { view = true, line = false } = {}) {
   if (S.pinned && S.frame !== S.pinned.frame) S.pinned = null;
   const mine = ++seeking; await seek(S.A.video, S.A.frames[S.frame].t).catch(() => {});
   if (mine !== seeking) return;
-  caption(); report.shown(S.pinned); cut = null; if (!view) return paint();
-  // The line waits until the legs are cut out. The first time that takes a moment, so the picture doesn't wait for it.
-  const r = S.pinned, job = r?.trait === 'foot' ? cutout(S.A, S.A.video, r.frame, r.foot) : null; if (job) await Promise.race([job, new Promise(ok => setTimeout(ok, 250))]);
+  caption(); report.shown(S.pinned); cut = who = null; if (!view) return paint();
+  // The line waits until the person is cut out. The first time that takes a moment, so the picture doesn't wait for it.
+  const r = S.pinned, job = r && (async () => [await person(S.A, S.A.video, r.frame), r.trait === 'foot' ? await cutout(S.A, S.A.video, r.frame, r.foot) : null])(); if (job) await Promise.race([job, new Promise(ok => setTimeout(ok, 250))]);
   if (mine !== seeking) return; settleView(line); const got = await job; if (mine !== seeking) return;
-  cut = got; if (drawn < 1) began = performance.now(); run();
+  [who, cut] = got ?? [null, null]; if (drawn < 1) began = performance.now(); run();
 }
 // Show one reading: jump to its moment, zoom to the body part and draw its line.
 export function show(r) { stop(); endEdit(); S.trait = r.trait; S.pinned = r; S.wide = false; zoomButton(); drawDots(); return go(r.frame, { line: true }); }
@@ -119,7 +135,7 @@ function setPlaying(on) { playing = on; $('play').innerHTML = ICONS[on ? 'pause'
 const rate = () => +$('speed').querySelector('[aria-pressed=true]').dataset.speed;
 async function play() {
   const { A } = S, v = A.video, end = A.frames[last()].t;
-  endEdit(); cancelAnimationFrame(raf); S.pinned = null; tween = null; drawn = 1; cut = null; caption(); report.shown(null); v.playbackRate = rate();
+  endEdit(); cancelAnimationFrame(raf); S.pinned = null; tween = null; drawn = 1; cut = who = null; caption(); report.shown(null); v.playbackRate = rate();
   if (v.currentTime >= end - 0.02) v.currentTime = A.frames[0].t;
   try { await v.play(); } catch { setPlaying(false); return; }
   setPlaying(true);

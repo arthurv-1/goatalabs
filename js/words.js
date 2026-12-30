@@ -49,6 +49,8 @@ export const AIM = {
   trunk: ['Loaded over one leg, like GOATA.', 'GOATA moves it over the foot.'],
 };
 export const explain = (trait, v, grade) => `${say(trait, v)}. ${trait === 'flick' && grade === 'goata' && v >= 4 ? 'Close enough to straight up for GOATA.' : AIM[trait][grade === 'goata' ? 0 : 1]}`;
+// What the words next to a drawing are about.
+export const partName = (trait, foot) => ({ foot: `${SIDE[foot]} foot`, flick: `${SIDE[foot]} heel`, knee: `${SIDE[foot]} knee`, trunk: TRAIT.trunk.name })[trait];
 // The number beside the line on the video. Nothing when it is as good as straight.
 export const angle = (trait, v) => { const d = Math.round(Math.abs(v)); return trait === 'foot' && d >= 3 || trait === 'flick' && d >= 4 ? `${d}°` : ''; };
 // Short form, for the rows.

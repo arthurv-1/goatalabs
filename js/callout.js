@@ -1,5 +1,5 @@
 // Small drawing helpers shared by the example, the player, the breakdown video and the saved picture: thin lines that draw
-// themselves, the area between them, and plain captions.
+// themselves, the area between them, and plain captions placed right next to them.
 export const FONT = '"TikTok Sans", system-ui, sans-serif'; // the one font of the whole site
 
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -51,27 +51,63 @@ export function marks(g, m, on, color, w, t = 1, cut = null) {
   behind(0.3, q => { if (m.ref) stroke(q, put(m.ref), '#fff', w * 0.8, part(t, 0, 0.55)); stroke(q, put(m.line), color, w, part(t, 0.25, 0.8)); });
 }
 
+// Turns down the light on everything around the person. Without an outline of them, it stays light around `aim` instead.
+export const DIM = 0.52;
+export function dim(g, on, who, aim, much) {
+  const { width, height } = g.canvas; if (much <= 0) return;
+  if (!who) { const far = Math.hypot(width, height), f = g.createRadialGradient(aim.x, aim.y, far * 0.14, aim.x, aim.y, far * 0.62); f.addColorStop(0, 'rgb(5 5 6 / 0)'); f.addColorStop(1, `rgb(5 5 6 / ${much})`); g.fillStyle = f; g.fillRect(0, 0, width, height); return; }
+  if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
+  lg.globalCompositeOperation = 'copy'; lg.globalAlpha = 1; lg.fillStyle = `rgb(5 5 6 / ${much})`; lg.fillRect(0, 0, width, height); lg.globalCompositeOperation = 'destination-out'; lg.imageSmoothingQuality = 'high';
+  const a = on(who), b = on({ x: who.x + who.size, y: who.y + who.size }); lg.drawImage(who.img, a.x, a.y, b.x - a.x, b.y - a.y); g.drawImage(layer, 0, 0);
+}
+
 // Text on the video looks like a caption: plain white letters with a soft shadow, no box.
 export function words(g, text, x, y, px, weight, color = '#fff') {
   // Small text is drawn from the font's caption size and scaled down: at its own size it would be spaced for reading.
   const s = Math.min(1, px / 34); g.save(); g.translate(x, y); g.scale(s, s); g.font = `${weight} ${px / s}px ${FONT}`; g.textBaseline = 'alphabetic'; g.shadowColor = 'rgb(0 0 0 / .7)'; g.shadowBlur = px * 0.35; g.shadowOffsetY = px * 0.04; g.fillStyle = color; g.fillText(text, 0, 0); g.restore();
 }
-// The size of the angle, at the open end of the area. Where that is out of `room`, it goes beside the line instead.
-export function degrees(g, m, on, text, px, t, room, stay) {
-  if (t < 0.6 || !m.tag || !text) return;
+// Where the size of the angle goes: the open end of the area. Where that is out of `room`, beside the line instead.
+export function degreeSpot(m, on, px, room, stay) {
   const [a, b] = [m.line[0], m.line.at(-1)].map(on), out = on(m.ref.at(-1)), d = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / d, ny = (b.x - a.x) / d, away = (out.x - a.x) * nx + (out.y - a.y) * ny > 0 ? -1 : 1;
   const beside = k => ({ x: mix(a.x, b.x, k) + nx * away * px * 1.5, y: mix(a.y, b.y, k) + ny * away * px * 1.1 }), half = px * 1.1, fits = p => p.x > room.x + half && p.x < room.r - half && p.y > room.y + px * 0.7 && p.y < room.b - px * 0.7;
-  const spots = [on(m.tag), ...[0.9, 0.7, 0.5, 0.3, 0.1].map(beside)], pick = stay?.spot ?? Math.max(0, spots.findIndex(fits)), p = spots[pick]; if (stay) stay.spot = pick; // in a video it keeps to the side it started on
-  g.save(); g.globalAlpha *= part(t, 0.6, 1); g.textAlign = 'center'; words(g, text, clamp(p.x, room.x + half, room.r - half), clamp(p.y, room.y + px * 0.7, room.b - px * 0.7) + px * 0.36, px, 700); g.restore();
+  const spots = [on(m.tag), ...[0.9, 0.7, 0.5, 0.3, 0.1].map(beside)], pick = stay?.side ?? Math.max(0, spots.findIndex(fits)), p = spots[pick]; if (stay) stay.side = pick; // in a video it keeps to the side it started on
+  return { x: clamp(p.x, room.x + half, room.r - half), y: clamp(p.y, room.y + px * 0.7, room.b - px * 0.7) };
 }
-// A title with its score and a short reason under it, centred. It is measured first, so it can be placed before it is drawn.
+export function degrees(g, m, on, text, px, t, room, stay) {
+  if (t < 0.6 || !m.tag || !text) return;
+  const p = degreeSpot(m, on, px, room, stay); g.save(); g.globalAlpha *= part(t, 0.6, 1); g.textAlign = 'center'; words(g, text, p.x, p.y + px * 0.36, px, 700); g.restore();
+}
+
+// --- The words next to a drawing ---
+// Round spots along a line, to say that something is there. `w` is how much it matters to keep it visible.
+export function dotsAlong(a, b, r, w) { const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / r)); return Array.from({ length: n + 1 }, (_, i) => ({ x: mix(a.x, b.x, i / n), y: mix(a.y, b.y, i / n), r, w })); }
+// Finds the best place for a block of `w` by `h`: right next to the drawing `m`, off the body (`dots`) and clear of `boxes`.
+// Everything is in the canvas's own coordinates. `left` says whether the words start at the drawing or end at it.
+export function placeWords(w, h, room, m, on, dots, boxes, gap) {
+  const ring = m.area.map(on), c = { x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length }, ink = [], aim = on(m.aim), unit = Math.min(room.r - room.x, room.b - room.y);
+  ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; for (let k = 0; k < 6; k++) for (const z of [1, 0.5]) ink.push({ x: mix(c.x, mix(p.x, q.x, k / 6), z), y: mix(c.y, mix(p.y, q.y, k / 6), z) }); });
+  const [r0, r1] = [m.ref[0], m.ref.at(-1)].map(on), white = Array.from({ length: 9 }, (_, k) => ({ x: mix(r0.x, r1.x, k / 8), y: mix(r0.y, r1.y, k / 8) }));
+  const from = (p, x, y) => Math.hypot(Math.max(x - p.x, 0, p.x - x - w), Math.max(y - p.y, 0, p.y - y - h)); let best = null;
+  const N = 26, spanX = Math.max(0, room.r - room.x - w), spanY = Math.max(0, room.b - room.y - h);
+  for (let a = 0; a <= N; a++) for (let b = 0; b <= N; b++) {
+    const x = room.x + spanX * a / N, y = room.y + spanY * b / N; let near = Infinity, cost = 0;
+    for (const p of ink) near = Math.min(near, from(p, x, y)); for (const p of white) if (from(p, x, y) < gap * 0.7) cost += 0.8;
+    cost += near < gap ? (gap - near) / gap * 14 : (near - gap) / unit * 4; cost += Math.abs(y + h / 2 - aim.y) / unit * 1.2;
+    if (best && cost >= best.cost) continue;
+    for (const o of boxes) if (x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y) cost += 12;
+    for (const p of dots) { const d = from(p, x, y); if (d < p.r) cost += p.w * (1 - d / p.r); }
+    if (!best || cost < best.cost) best = { x, y, cost };
+  }
+  return { ...best, left: best.x + w / 2 > aim.x };
+}
+// The score, large, then what was measured, then the reason in a line or two. `u` is the size of the middle line.
 export function measureCaption(g, { title, text, score }, u, maxW) {
-  g.font = `600 ${u * 0.8}px ${FONT}`; const lines = wrapEven(g, text, maxW); let w = Math.max(...lines.map(l => g.measureText(l).width));
-  g.font = `700 ${u}px ${FONT}`; const head = g.measureText(title).width, gap = u * 0.35, n = g.measureText(score.toFixed(1)).width; w = Math.max(w, head + gap + n);
-  return { w, h: u * (1 + lines.length * 1.05), lines, head, gap, full: head + gap + n };
+  g.font = `600 ${u * 0.78}px ${FONT}`; const lines = wrapEven(g, text, maxW); let w = Math.max(...lines.map(l => g.measureText(l).width));
+  g.font = `700 ${u}px ${FONT}`; w = Math.max(w, g.measureText(title).width); g.font = `800 ${u * 2.1}px ${FONT}`; w = Math.max(w, g.measureText(score.toFixed(1)).width);
+  return { w, h: u * (2.95 + (lines.length - 1) * 0.99 + 0.62), lines };
 }
-export function caption(g, { title, score }, m, x, y, u, color, t) {
+export function caption(g, { title, score }, m, spot, u, color, t) {
   if (t <= 0) return;
-  g.save(); g.globalAlpha *= clamp(t * 1.5); g.textAlign = 'left'; const from = x - m.full / 2; words(g, title, from, y + u * 0.82, u, 700); words(g, score.toFixed(1), from + m.head + m.gap, y + u * 0.82, u, 700, color);
-  g.textAlign = 'center'; m.lines.forEach((l, i) => words(g, l, x, y + u * (1.85 + i * 1.05), u * 0.8, 600)); g.restore();
+  g.save(); g.globalAlpha *= clamp(t * 1.5); g.textAlign = spot.left ? 'left' : 'right'; const x = spot.left ? spot.x : spot.x + m.w;
+  words(g, score.toFixed(1), x, spot.y + u * 1.52, u * 2.1, 800, color); words(g, title, x, spot.y + u * 2.72, u, 700); m.lines.forEach((l, i) => words(g, l, x, spot.y + u * (3.74 - 0.1 + i * 0.99), u * 0.78, 600)); g.restore();
 }

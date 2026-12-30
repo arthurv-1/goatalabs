@@ -4,6 +4,7 @@
 import { LIMITS, lineAngle } from './score.js';
 import { median } from './legs.js';
 import { heelUp } from './air.js';
+import { dotsAlong } from './callout.js';
 
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), rad = d => d * Math.PI / 180;
 const LENS = 0.8; // how far away a phone's picture seems to be, as a share of its long side
@@ -64,6 +65,12 @@ export function follow(A, r, i) {
 // Roughly where the legs are, to keep the drawing on the floor behind them while the clip plays. There is no time to cut
 // them out of every frame then.
 export const legsAt = (A, i) => ({ legs: ['L', 'R'].flatMap(f => { const l = A.legs[f][i], p = A.frames[i].pts, S = A.legs.size[i], [heel, toe] = f === 'L' ? [29, 31] : [30, 32]; return [{ line: [l.hip, l.knee], wide: 0.36 * S }, { line: [l.knee, l.ankle], wide: 0.26 * S }, ...p ? [{ line: [p[heel], p[toe]], wide: 0.2 * S }] : []]; }) });
+
+// Where the person is in a frame, so words can be put next to them. The face matters most.
+export const bodyAt = (A, i, much = 1) => {
+  const p = A.frames[i].pts, S = A.legs.size[i] ?? A.legs.shank, dots = legsAt(A, i).legs.flatMap(({ line: [a, b], wide }) => dotsAlong(a, b, wide * 0.6, 0.35 * much)); if (!p) return dots;
+  return [...dots, ...dotsAlong(mid(p[11], p[12]), mid(p[23], p[24]), Math.max(0.3 * S, Math.abs(p[11].x - p[12].x) * 0.5), 0.3 * much), ...[[13, 15], [14, 16]].flatMap(([a, b]) => dotsAlong(p[a], p[b], 0.12 * S, 0.1 * much)), { ...p[0], r: 0.45 * S, w: 4 * much }];
+};
 
 // The same drawing on any frame while the clip plays, for one part of the walk.
 export function live(A, trait, i) {

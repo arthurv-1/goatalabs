@@ -4,16 +4,18 @@
 import { closeVideo, openVideo, seek } from './open.js';
 import { CantRead, stopIf } from './errors.js';
 import { TRAITS, traitScore } from './score.js';
-import { SIDE, SITE, LABEL, lower, out, angle, explain } from './words.js';
+import { LABEL, partName, out, angle, explain } from './words.js';
 import { tint, verdictColor, drawBar, place } from './spectrum.js';
-import { shape, follow, example } from './guides.js';
-import { FONT, clamp, mix, ease, glide, part, wrap, marks, degrees, words, caption, measureCaption } from './callout.js';
-import { cutout } from './cutout.js';
+import { shape, follow, bodyAt, example } from './guides.js';
+import { FONT, clamp, mix, ease, glide, part, wrap, marks, dim, DIM, degrees, degreeSpot, placeWords, caption, measureCaption } from './callout.js';
+import { cutout, person } from './cutout.js';
 
 const MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/+esm';
 const W = 1080, H = 1920, FPS = 30, OUTRO = 5, MOST = 6;
 const HOLD = 1.7, BACK = 0.8, AGAIN = 1.3, LEAVE = 0.45, REWIND = 0.5; // seconds: stopped, rewinding, playing it again, moving on, and how much of the walk is rewound
-const TITLE = 62; // size of a caption's title
+const TITLE = 58; // size of the name of the body part, next to its score and reason
+// Where the angle and the words may go: clear of the buttons that apps lay over the top, right and bottom edges.
+const ROOM = { x: 60, y: 200, r: W - 60, b: 1560 }, WORDS = { x: 64, y: 220, r: W - 84, b: 1500 };
 
 // The moments worth stopping for: both feet for the two traits that count most, then the strongest of the rest.
 function choose(A) {
@@ -50,7 +52,7 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     const real = A.slowed ? clamp(A.pace / 110, 0.05, 1) : 1, slow = (A.srcFps > 45 ? 1 / 4 : 1 / 3) / real, long = end * real > 7, plan = [];
     for (let t = A.frames[0].t, k = 0; t <= end;) {
       if (moments[k] && t >= moments[k].at - 1e-6) {
-        const m = moments[k++], back = Math.min(REWIND / real, m.at - A.frames[0].t), next = moments[k]?.at ?? end, add = (secs, at, leave = () => 0) => { for (let n = 1, all = Math.round(secs * FPS); n <= all; n++) plan.push({ m, h: ++m.said / FPS, t: at(n / all), leave: leave(n / all) }); };
+        const m = moments[k++], back = m.back = Math.min(REWIND / real, m.at - A.frames[0].t), next = moments[k]?.at ?? end, add = (secs, at, leave = () => 0) => { for (let n = 1, all = Math.round(secs * FPS); n <= all; n++) plan.push({ m, h: ++m.said / FPS, t: at(n / all), leave: leave(n / all) }); };
         m.said = -1; add(HOLD, () => m.at);
         if (back > 0.15 / real) { add(BACK, u => m.at - back * glide(u)); add(Math.min(AGAIN, back / slow), u => m.at - back * (1 - u)); } else add(1.3, () => m.at);
         t = Math.min(m.at + LEAVE * slow, next); add(LEAVE, u => mix(m.at, t, u), u => u); t += 1e-4; continue;
@@ -65,7 +67,7 @@ export async function makeMovie(A, result, { onProgress, signal }) {
     // It stays inside the picture, away from black bars.
     const N = A.inner, w0 = Math.min(N.r - N.x, (N.b - N.y) * W / H), h0 = w0 * H / W, count = A.frames.length;
     const base = i => { let x = 0, n = 0; for (let j = Math.max(0, i - 8); j <= Math.min(count - 1, i + 8); j++) { x += (A.legs.L[j].hip.x + A.legs.R[j].hip.x) / 2; n++; } return { x: clamp(x / n - w0 / 2, N.x, N.r - w0), y: (N.y + N.b - h0) / 2, w: w0 }; };
-    const focus = (m, aim) => { const w = clamp((A.legs.size[m.r.frame] ?? A.legs.shank) * m.tall * 1.06, w0 * 0.42, w0), h = w * H / W; return { x: clamp(aim.x - w / 2, N.x, N.r - w), y: clamp(aim.y - h * 0.6, N.y, Math.max(N.y, N.b - h)), w }; };
+    const focus = (m, aim) => { const w = clamp((A.legs.size[m.r.frame] ?? A.legs.shank) * m.tall * 1.06, w0 * 0.42, w0), h = w * H / W; return { x: clamp(aim.x - w / 2 + (m.dx ?? 0) * w, N.x, N.r - w), y: clamp(aim.y - h * 0.6, N.y, Math.max(N.y, N.b - h)), w }; };
     const index = t => { let i = Math.round(t * A.fps); i = clamp(i, 0, count - 1); while (i > 0 && A.frames[i].t > t + 1e-6) i--; while (i < count - 1 && A.frames[i + 1].t <= t + 1e-6) i++; return i; };
     // What to look at around a moment, without the small shakes.
     const steady = (m, i) => { let x = 0, y = 0, n = 0; for (let j = Math.max(0, i - 2); j <= Math.min(count - 1, i + 2); j++) { const { aim } = follow(A, m.r, j); x += aim.x; y += aim.y; n++; } return { x: x / n, y: y / n }; };
@@ -75,26 +77,31 @@ export async function makeMovie(A, result, { onProgress, signal }) {
       const k = W / win.w; g.setTransform(k, 0, 0, k, -win.x * k, -win.y * k); g.imageSmoothingQuality = 'high'; g.drawImage(video, 0, 0, A.W, A.H); return k;
     };
 
-    const speed = text => { g.save(); g.textAlign = 'left'; words(g, text, 60, 176, 34, 600); g.restore(); };
-    // Wherever the video ends up, people can see where it came from.
-    const mark = () => { g.save(); g.textAlign = 'right'; words(g, SITE, W - 60, 175, 28, 600); g.restore(); };
-    const fraction = A.srcFps > 45 ? '1/4 speed' : '1/3 speed';
+    // Picks the camera's place for a moment together with the place for its words: next to the drawing, where they cover as
+    // little of the person as possible, also while the step is played again.
+    const arrange = m => {
+      const info = { title: partName(m.t.id, m.r.foot), text: explain(m.t.id, m.r.v, m.r.grade), score: m.r.score }, back = [0, 0.33, 0.66, 1].map(u => index(m.at - u * m.back)), num = angle(m.t.id, m.r.v); let best = null;
+      for (const wide of [450, 350]) for (const dx of [0, -0.15, 0.15]) {
+        const size = measureCaption(g, info, TITLE, wide), see = i => { const win = focus({ ...m, dx }, steady(m, i)), k = W / win.w; return { k, on: p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }) }; }, { k, on } = see(back[0]), mark = shape(A, m.r), boxes = [];
+        const dots = back.flatMap((i, n) => { const v = see(i); return bodyAt(A, i, n ? 0.25 : 1).map(d => ({ ...v.on(d), r: d.r * v.k, w: d.w })); });
+        if (mark.tag && num) { const p = degreeSpot(mark, on, 58, ROOM); boxes.push({ x: p.x - 110, y: p.y - 70, w: 220, h: 140 }); }
+        const spot = placeWords(size.w, size.h, WORDS, mark, on, dots, boxes, 44); spot.cost += Math.abs(dx) * 1.5 + size.lines.length * 0.25; if (!best || spot.cost < best.spot.cost) best = { spot, dx, size, info };
+      }
+      Object.assign(m, best);
+    };
 
     async function draw(f) {
       if ('end' in f) { g.setTransform(1, 0, 0, 1, 0, 0); outro(g, A, result, f.end); return; }
       if (!f.m) {
         const i = index(f.t); await picture(i, base(i));
-        g.setTransform(1, 0, 0, 1, 0, 0); speed(f.fast ? 'Normal speed' : fraction); mark(); return;
+        return;
       }
-      const { m, h } = f, i = index(f.t), now = follow(A, m.r, i), z = ease(h / 0.55) * (1 - glide(f.leave)), a = base(i), b = focus(m, steady(m, i)), win = { x: mix(a.x, b.x, z), y: mix(a.y, b.y, z), w: mix(a.w, b.w, z) };
-      const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(now.aim), color = verdictColor(m.r.score), cut = now.flat ? await cutout(A, video, i, m.r.foot) : null;
+      const { m, h } = f; if (!m.spot) arrange(m); const i = index(f.t), now = follow(A, m.r, i), z = ease(h / 0.55) * (1 - glide(f.leave)), a = base(i), b = focus(m, steady(m, i)), win = { x: mix(a.x, b.x, z), y: mix(a.y, b.y, z), w: mix(a.w, b.w, z) };
+      const k = await picture(i, win), on = p => ({ x: (p.x - win.x) * k, y: (p.y - win.y) * k }), aim = on(now.aim), color = verdictColor(m.r.score), who = await person(A, video, i), cut = now.flat ? await cutout(A, video, i, m.r.foot) : null;
       g.setTransform(1, 0, 0, 1, 0, 0);
-      const dim = g.createRadialGradient(aim.x, aim.y, 240, aim.x, aim.y, 1050); dim.addColorStop(0, 'rgb(5 5 6 / 0)'); dim.addColorStop(1, `rgb(5 5 6 / ${0.5 * z})`); g.fillStyle = dim; g.fillRect(0, 0, W, H);
-      // The caption stays in one place, clear of the body part and of the buttons apps lay over the right and bottom edges.
-      const info = { title: `${m.t.name}${m.f === 'B' ? '' : `, ${lower(SIDE[m.f])}`}`, text: explain(m.t.id, m.r.v, m.r.grade), score: m.r.score }, size = measureCaption(g, info, TITLE, 860);
-      m.put ??= (y => y > 900 ? 300 : 1430 - size.h)((shape(A, m.r).aim.y - b.y) * W / b.w);
-      const t = part(h, 0.25, 1.15); g.save(); g.globalAlpha = now.show * (1 - f.leave); marks(g, now, on, color, 8, t, cut); degrees(g, now, on, angle(m.t.id, m.r.v), 58, t, { x: 60, y: m.put < 900 ? m.put + size.h + 20 : 220, r: W - 60, b: m.put < 900 ? 1500 : m.put - 20 }, m); g.restore();
-      g.save(); g.globalAlpha = 1 - f.leave; caption(g, info, size, W / 2, m.put, TITLE, color, part(h, 0.45, 0.8)); g.restore(); mark();
+      dim(g, on, who, aim, DIM * z);
+      const t = part(h, 0.25, 1.15); g.save(); g.globalAlpha = now.show * (1 - f.leave); marks(g, now, on, color, 8, t, cut); degrees(g, now, on, angle(m.t.id, m.r.v), 58, t, ROOM, m); g.restore();
+      g.save(); g.globalAlpha = 1 - f.leave; caption(g, m.info, m.size, m.spot, TITLE, color, part(h, 0.45, 0.8)); g.restore();
     }
 
     for (let n = 0; n < plan.length; n++) {
@@ -114,9 +121,8 @@ export async function makeMovie(A, result, { onProgress, signal }) {
 
 // The closing card: overall score, label, and where every part landed.
 function outro(g, A, v, t) {
-  g.fillStyle = '#050506'; g.fillRect(0, 0, W, H); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.fillStyle = '#050506'; g.fillRect(0, 0, W, H); g.translate(0, -90); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   const text = (s, x, y, px, weight, color, right) => { g.font = `${weight} ${px}px ${FONT}`; g.fillStyle = color; g.textAlign = right ? 'right' : 'left'; g.fillText(s, x, y); const w = g.measureText(s).width; g.textAlign = 'left'; return w; };
-  const name = text('goata', 80, 236, 46, 500, '#fff'); text('LABS', 80 + name, 236, 46, 800, '#fff'); text(SITE, W - 80, 236, 34, 500, '#d2d2d7', true);
   if (Number.isFinite(v.score)) { const now = mix(1, v.score, ease(t / 1.1)), n = text(out(now), 72, 530, 290, 800, tint(now)); text('out of 10', 72 + n + 26, 530, 54, 500, '#a3a3ab'); }
   const s = ease(part(t, 0.7, 1.1)); g.save(); g.globalAlpha = clamp(s * 1.5); text(LABEL[v.id], 80, 660 + (1 - s) * 40, 92, 800, '#fff');
   g.restore();
@@ -125,5 +131,5 @@ function outro(g, A, v, t) {
     text(Number.isFinite(score) ? out(score) : "Can't tell", W - 80, y, Number.isFinite(score) ? 60 : 40, Number.isFinite(score) ? 800 : 500, Number.isFinite(score) ? tint(score) : '#a3a3ab', true);
     drawBar(g, 80, y + 80, W - 160, 18, own.map(x => ({ at: place(x.score), name: q.both ? '' : x.foot })), { t: ease(part(t, 0.3 + i * 0.12, 1.3 + i * 0.12)), font: FONT });
   });
-  g.font = `500 30px ${FONT}`; wrap(g, "goataLABS's own score, made for fun. Not an official GOATA certification, not connected to GOATA and not medical advice.", W - 160).forEach((l, i) => text(l, 80, 1766 + i * 42, 30, 500, '#a3a3ab'));
+  g.font = `500 30px ${FONT}`; wrap(g, "Made for fun. Not an official GOATA certification, not connected to GOATA and not medical advice.", W - 160).forEach((l, i) => text(l, 80, 1766 + i * 42, 30, 500, '#a3a3ab'));
 }

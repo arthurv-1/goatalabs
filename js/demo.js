@@ -1,17 +1,17 @@
 // The example on the start page: the hologram man walking, freezing on one part at a time while its score fills in.
 // Everything on screen is worked out from one clock, so it can pause, jump and hold still cleanly.
 import { TERMS, scoreOf, verdict } from './score.js';
-import { $, el, LABEL, TRAIT, ICONS, upper, brief, out, angle, explain } from './words.js';
+import { $, el, LABEL, TRAIT, ICONS, partName, upper, brief, out, angle, explain } from './words.js';
 import { tint, verdictColor, bar, setBar, place } from './spectrum.js';
 import { getMan, camera, drawFloor } from './man.js';
 import { READINGS, linesOf } from './pictures.js';
-import { mix, ease, glide, part, marks, degrees, words, wrapEven, FONT } from './callout.js';
+import { mix, ease, glide, part, clamp, marks, degrees, degreeSpot, dotsAlong, placeWords, caption, measureCaption } from './callout.js';
 
 // Measured on the man himself at each freeze, and put through the same scoring as a real clip.
 const VALUES = READINGS;
 // Which foot, and how many walking cycles in, each freeze happens.
 const STOPS = [{ trait: 'foot', foot: 'R', at: 0.84 }, { trait: 'flick', foot: 'R', at: 1.18 }, { trait: 'knee', foot: 'L', at: 2.22 }, { trait: 'trunk', foot: 'R', at: 2.78 }];
-const HOLD = 2.6, ZOOM = { foot: 3.3, flick: 3.1, knee: 1.45, trunk: 0.92 }, HIGH = { foot: 0.56, flick: 0.56, knee: 0.45, trunk: 0.36 }; // how far down the picture the part sits, above the words
+const HOLD = 2.6, ZOOM = { foot: 3.3, flick: 3.1, knee: 1.45, trunk: 0.92 }, HIGH = { foot: 0.6, flick: 0.6, knee: 0.52, trunk: 0.4 }; // how far down the picture the part sits
 
 const LINE = []; let total = 0;
 { let from = 0; for (const s of STOPS) { const take = 0.55 + (s.at - from) * 0.95; LINE.push({ walk: [from, s.at], take }, { stop: s, take: HOLD }); from = s.at; } LINE.push({ walk: [from, from + 2.4], take: 3.6, end: true }); }
@@ -53,6 +53,20 @@ function board(count, active, done) {
 }
 
 // --- Picture ------------------------------------------------------------------
+// The view and the place for the words at one stop, worked out once: next to the lines and off the man where there is room.
+const known = new Map();
+function arrange(stop, P, r, camAt) {
+  const key = [walk, stop.trait, W, H].join(), old = known.get(key); if (old) return old;
+  const u = clamp(W / 21, 16, 22), info = { title: partName(stop.trait, stop.foot), text: explain(stop.trait, r.v, r.score >= 6.5 ? 'goata' : 'woata'), score: r.score }, num = angle(stop.trait, r.v), room = { x: 14, y: 14, r: W - 14, b: H - 14 }; let best = null;
+  for (const wide of [0.44, 0.35]) for (const dx of [0, -0.14, 0.14]) {
+    const size = measureCaption(g, info, u, W * wide), cam = camAt(1, dx), on = p => ({ ...cam(p) }), at = n => on(P.pts[n]), own = linesOf(stop.trait, P.pts, stop.foot, r.v), S = Math.hypot(at('kneeR').x - at('ankleR').x, at('kneeR').y - at('ankleR').y), boxes = [];
+    const m = { ...own, aim: own.line[own.line.length >> 1] }, hips = { x: (at('hipL').x + at('hipR').x) / 2, y: (at('hipL').y + at('hipR').y) / 2 }, chest = at('chest');
+    const dots = ['L', 'R'].flatMap(f => [['hip', 'knee', 0.24], ['knee', 'ankle', 0.18], ['heel', 'toe', 0.16]].flatMap(([a, b, w]) => dotsAlong(at(a + f), at(b + f), w * S, 0.35))).concat(dotsAlong(hips, { x: chest.x, y: chest.y - 0.5 * S }, 0.5 * S, 0.3));
+    if (m.tag && num) { const p = degreeSpot(m, on, 26, room); boxes.push({ x: p.x - 46, y: p.y - 30, w: 92, h: 60 }); }
+    const spot = placeWords(size.w, size.h, room, m, on, dots, boxes, 18); spot.cost += Math.abs(dx) * 1.5; if (!best || spot.cost < best.spot.cost) best = { spot, dx, size, info, u, room };
+  }
+  known.set(key, best); return best;
+}
 function resize() { const dpr = Math.min(2, devicePixelRatio || 1); W = canvas.clientWidth; H = canvas.clientHeight; if (!W) return; canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); draw(); }
 function draw() {
   if (!W) return;
@@ -67,17 +81,17 @@ function draw() {
   // Which two points each part is measured between. The camera moves in on the middle of them.
   const ends = cam => ({ foot: () => [at(cam, 'heel'), at(cam, 'toe')], flick: () => [at(cam, 'heelSole'), at(cam, 'toeSole')], knee: () => [at(cam, 'knee'), at(cam, 'knee')], trunk: () => { const a = at(cam, 'hip', 'L'), b = at(cam, 'hip', 'R'); return [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, cam(P.pts.chest)]; } })[stop.trait]();
   const z = stop ? ease(h / 0.6) * (1 - glide((h - HOLD + 0.4) / 0.4)) : 0; let cam = wide;
-  if (stop) { const [a, b] = ends(wide), aim = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; cam = wide.zoomed(aim, { x: mix(aim.x, W * 0.5, z), y: mix(aim.y, H * HIGH[stop.trait], z) }, mix(1, ZOOM[stop.trait], z)); }
+  const r = stop && READ[walk].rows[STOPS.indexOf(stop)]; let plan = null;
+  if (stop) { const [a, b] = ends(wide), aim = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, camAt = (z, dx) => wide.zoomed(aim, { x: mix(aim.x, W * (0.5 - dx), z), y: mix(aim.y, H * HIGH[stop.trait], z) }, mix(1, ZOOM[stop.trait], z)); plan = arrange(stop, P, r, camAt); cam = camAt(z, plan.dx); }
 
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const fade = seg.end ? 1 - glide((u - 0.92) / 0.08) : k === 0 ? glide(h / 0.5) : 1, dim = 1 - 0.22 * z;
   drawFloor(g, cam, cycles * man.info.step, fade * dim, { gap: man.info.step / 4 }); const him = man.draw(P, cam, W, H, dpr, fade * dim); if (him) g.drawImage(him, 0, 0, W, H);
   if (!stop) return;
 
-  const r = READ[walk].rows[STOPS.indexOf(stop)], t0 = part(h, 0.3, 1.1), m = linesOf(stop.trait, P.pts, stop.foot, r.v), on = p => ({ ...cam(p) }); g.save(); g.globalAlpha = 1 - part(h, HOLD - 0.35, HOLD - 0.1);
-  marks(g, m, on, verdictColor(r.score), 3, t0); degrees(g, m, on, angle(stop.trait, r.v), 26, t0, { x: 8, y: 8, r: W - 8, b: H - 90 });
-  // The reason, always in the same place.
-  g.globalAlpha *= part(h, 0.55, 0.9); g.textAlign = 'center'; g.font = `600 17px ${FONT}`; const said = wrapEven(g, explain(stop.trait, r.v, r.score >= 6.5 ? 'goata' : 'woata'), W - 48); said.forEach((l, i) => words(g, l, W / 2, H - 34 - (said.length - 1 - i) * 23, 17, 600)); g.restore();
+  const t0 = part(h, 0.3, 1.1), m = linesOf(stop.trait, P.pts, stop.foot, r.v), on = p => ({ ...cam(p) }); g.save(); g.globalAlpha = 1 - part(h, HOLD - 0.35, HOLD - 0.1);
+  marks(g, m, on, verdictColor(r.score), 3, t0); degrees(g, m, on, angle(stop.trait, r.v), 26, t0, plan.room);
+  caption(g, plan.info, plan.size, plan.spot, plan.u, verdictColor(r.score), part(h, 0.55, 0.9)); g.restore();
 }
 
 // --- Clock ----------------------------------------------------------------------
