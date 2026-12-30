@@ -14,7 +14,7 @@ export const DISCS = [[0.145, 0.80, 1.0], [0.27, 0.82, 1.0], [0.40, 0.88, 0.88],
 export const BARE = [[0.10, 0.55, 1.0], [0.20, 0.62, 1.0], [0.33, 0.66, 0.90], [0.47, 0.78, 0.66], [0.62, 0.95, 0.44], [0.74, 1.0, 0.30], [0.85, 0.92, 0.21], [0.93, 0.66, 0.17]];
 const USUAL = { long: 0.68, slim: 2.75, tall: 0.33, bare: false }, SKIN = { ...USUAL, long: 0.61, bare: true }, LONG = [0.59, 0.63, 0.68, 0.73, 0.79], LONGBARE = [0.53, 0.57, 0.61, 0.65, 0.69], SLIM = [2.1, 2.4, 2.75, 3.1], TALL = [0.27, 0.33, 0.39];
 const heelOf = bare => bare ? 0.24 : 0.27, ANKLE = 0.55;     // the ankle sits this far along the shoe, and this far up it
-const DOWN = [4, 6, 8, 10, 12, 14, 16, 18, 20, 23, 26, 30, 35, 40]; // camera angles the shoe is drawn for
+const DOWN = [4, 6, 8, 10, 12, 14, 16, 18, 20, 23, 26, 30, 35, 40, 45, 50]; // camera angles the shoe is drawn for
 const range = (a, b, d) => Array.from({ length: Math.round((b - a) / d) + 1 }, (_, i) => a + i * d);
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length, turnOf = k => ((k % TURNS) + TURNS) % TURNS, sign = f => f === 'R' ? 1 : -1;
 
@@ -116,11 +116,11 @@ export function prepare(looks, cover) {
 // The shoe also shows how far the camera looks down on it. Blend that with what the steps say.
 export function cameraHeight(cells, leg, way) {
   const use = thin(cells); if (use.length < 3) return way.cam;
-  const c = Math.max(0, mean(use.map(q => Math.cos(rad(way.at(q.i))))) - 0.8) / 0.2, at = way.cam.at + 3 * c, off = Math.max(way.cam.off, 3.5) + 3 * c, xs = range(-0.06, 0.06, 0.03), ys = range(-0.45, 0.05, 0.05);
+  const at = way.cam.at, off = Math.max(way.cam.off, 3.5), xs = range(-0.06, 0.06, 0.03), ys = range(-0.45, 0.05, 0.05);
   const tried = DOWN.filter(e => Math.abs(e - at) <= 3 * off).map(e => ({ e, v: mean(use.map(q => Math.max(...cover(q, draw(USUAL, e, leg), spread(way.at(q.i)), xs, ys, [0, -0.14], [0.03, 0.12], 0.05).best))) }));
   if (tried.length < 2) return way.cam;
   const top = Math.max(...tried.map(t => t.v)); let sum = 0, m = 0, mm = 0;
-  tried.forEach((t, k) => { const a = tried[k - 1] ?? t, b = tried[k + 1] ?? t, p = Math.exp((t.v - top) / 0.012 - ((t.e - at) / off) ** 2 / 2) * (b.e - a.e) / (a !== t && b !== t ? 2 : 1); sum += p; m += p * t.e; mm += p * t.e * t.e; });
+  tried.forEach((t, k) => { const a = tried[k - 1] ?? t, b = tried[k + 1] ?? t, p = Math.exp((t.v - top) / 0.015 - ((t.e - at) / off) ** 2 / 2) * (b.e - a.e) / (a !== t && b !== t ? 2 : 1); sum += p; m += p * t.e; mm += p * t.e * t.e; });
   m /= sum; return { at: m, off: Math.sqrt(Math.max(0, mm / sum - m * m)) };
 }
 
@@ -154,17 +154,22 @@ export function readStep(cells, fit) {
     const off = place[cells[0].part], xs = range(-0.075, 0.075, 0.025).map(x => x + off[0] * s), ys = range(-0.24, 0.18, 0.03).map(y => y + off[1]), sum = new Float64Array(2 * WIDE + 1); let all = 0;
     const each = cells.map(c => {
       const base = Math.round(c.way / TURN), turns = range(-SPAN, SPAN, 1).map(q => turnOf(base + q)), { best, at } = cover(c, draw(shoe, nearest(c.down), fit.leg), turns, xs, ys, [off[0] * s, off[1]], [0.05, 0.06], 0.08), from = (base - SPAN) * TURN - c.way;
-      for (let g = 0; g <= 2 * WIDE; g++) { const x = (g - WIDE - from) / TURN, k = Math.min(best.length - 2, Math.max(0, Math.floor(x))); sum[g] += c.w * (best[k] + (best[k + 1] - best[k]) * Math.min(1, Math.max(0, x - k))); }
-      all += c.w; return { c, best, at, from };
+      return { c, best, at, from, own: Math.max(...best) };
     });
+    // Where the other foot swings past, the two melt into one outline. Those pictures fit worse than the step's others.
+    const good = each.filter(e => e.own >= Math.max(...each.map(e => e.own)) - 0.12);
+    for (const { c, best, from } of good) {
+      for (let g = 0; g <= 2 * WIDE; g++) { const x = (g - WIDE - from) / TURN, k = Math.min(best.length - 2, Math.max(0, Math.floor(x))); sum[g] += c.w * (best[k] + (best[k + 1] - best[k]) * Math.min(1, Math.max(0, x - k))); }
+      all += c.w;
+    }
     // Nobody walks with a foot turned sideways. This only starts to count past 40° out and 16° in.
     for (let g = 0; g <= 2 * WIDE; g++) sum[g] -= 0.05 * all * (Math.max(0, Math.abs(s * (g - WIDE) - 12) - 28) / 20) ** 2;
     let top = 0; for (const x of sum) top = Math.max(top, x / all);
     let a = 0, b = 0, c = 0; sum.forEach((x, g) => { const q = Math.max(0, x / all - top + 0.02), d = g - WIDE; a += q * d; b += q; c += q * d * d; });
-    return { v: s * a / b, off: Math.sqrt(Math.max(0, c / b - (a / b) ** 2)), top, w, each, shoe };
+    return { v: s * a / b, off: Math.sqrt(Math.max(0, c / b - (a / b) ** 2)), top, w, each, shoe, n: good.length };
   });
   const sum = out.reduce((a, o) => a + o.w, 0), v = out.reduce((a, o) => a + o.w * o.v, 0) / sum, best = out.reduce((a, o) => o.w > a.w ? o : a);
-  return { v, score: best.top, off: best.off, n: cells.length, fits: best.each.map(({ c, best: b, at, from }) => { const k = Math.min(b.length - 1, Math.max(0, Math.round((s * v - from) / TURN))); return { i: c.i, score: b[k], line: soleLine(c, best.shoe, at[k], c.way + s * v) }; }) };
+  return best.n < 2 ? null : { v, score: best.top, off: best.off, n: best.n, of: cells.length, fits: best.each.map(({ c, best: b, at, from }) => { const k = Math.min(b.length - 1, Math.max(0, Math.round((s * v - from) / TURN))); return { i: c.i, score: b[k], line: soleLine(c, best.shoe, at[k], c.way + s * v) }; }) };
 }
 // The middle of the sole from heel to toe, in the video.
 function soleLine({ ankle, S, down }, { long, tall, bare }, [dx, dy], way) {

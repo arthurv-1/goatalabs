@@ -16,6 +16,7 @@ import { CantRead, stopIf } from './errors.js';
 const FLAT = [0.2, 0.74]; // a foot lies flat on the ground during this part of its step, in steps after it landed
 const QUICK = [0.3, 0.62]; // the same for somebody who runs
 const FIT = 0.5;          // a shoe that covers its outline worse than this wasn't a shoe
+const WORSE = 0.15, ALONE = 0.75; // nor was one that fits this much worse than the clip's good steps, or worse than this without others to compare
 const UNSURE = 15; // degrees. When two very different angles cover the outline equally well, the step says nothing
 
 // `video` is the clip if it is open already.
@@ -84,14 +85,21 @@ export async function analyze(url, onProgress, signal, video) {
   Object.assign(legs, { L: [...base.L], R: [...base.R], shank: median(parts.flatMap(p => p.size)) });
   legs.size = Array.from(frames, (_, i) => { const p = parts.find(p => i >= p.from && i <= p.to); return p ? p.size[i - p.from] : legs.shank; });
   for (const [k, p] of parts.entries()) {
+    const own = of(p); p.read = [];
+    for (const [q] of p.landings.entries()) { await tick(0.5, 0.6)((k + q / p.landings.length) / parts.length); const got = readStep(own.filter(c => c.k === q), shoe); p.read.push(got && got.score >= FIT && got.off <= UNSURE ? got : null); }
+  }
+  // With one or two steps there is nothing to compare with, so those have to fit very well, in at least half of their pictures.
+  const good = parts.flatMap(p => p.read).filter(Boolean).sort((a, b) => b.score - a.score), fair = median(good.slice(0, Math.ceil(good.length / 2)).map(r => r.score)) - WORSE;
+  const trusted = r => r && (good.length < 3 ? r.score >= ALONE && r.n >= r.of / 2 : r.score >= fair);
+  for (const [k, p] of parts.entries()) {
     for (const [q, { foot, i, t, look }] of p.air.entries()) {
-      if (q % 8 === 0) await tick(0.5, 0.6)((k + q / p.air.length) / parts.length);
+      if (q % 8 === 0) await tick(0.6, 0.7)((k + q / p.air.length) / parts.length);
       const got = hang(look, foot, p.way.at(i), p.way.cam.at, shoe, during(cover, i + p.from), t); if (got) (feet[i + p.from][foot] ??= {}).air = got;
     }
-    const own = of(p), mine = measure(p, feet.slice(p.from, p.to + 1), track.H, cover), phases = findPhases(p, p.n), done = tick(0.6 + 0.4 * k / parts.length, 0.6 + 0.4 * (k + 1) / parts.length);
+    const mine = measure(p, feet.slice(p.from, p.to + 1), track.H, cover), phases = findPhases(p, p.n), done = tick(0.7 + 0.3 * k / parts.length, 0.7 + 0.3 * (k + 1) / parts.length);
     for (const [q, l] of p.landings.entries()) {
       await done(q / p.landings.length);
-      const got = readStep(own.filter(c => c.k === q), shoe); if (!got || got.score < FIT || got.off > UNSURE) continue;
+      const got = p.read[q]; if (!trusted(got)) continue;
       mine.push(footReading({ foot: l.foot, k: q }, got)); for (const f of got.fits) (feet[f.i + p.from][l.foot] ??= {}).fit = f.line;
     }
     // Join the parts: frames count from the start of the clip, and steps keep counting up.

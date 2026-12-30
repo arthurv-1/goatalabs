@@ -118,6 +118,17 @@ function sortLegs(P, W, face, fps, S) {
   return count;
 }
 
+// Two passes right after each other are one slip of the tracker. Leaves out the pair that makes the rest most even.
+function dropSlips(pass) {
+  while (pass.length > 3) {
+    const gaps = pass.slice(1).map((p, k) => p.i - pass[k].i), usual = median(gaps), uneven = a => mean(a.slice(1).map((p, k) => { const x = (p.i - a[k].i) / usual; return Math.abs(x - Math.max(1, Math.round(x))); }));
+    let best = pass, low = uneven(pass);
+    gaps.forEach((gap, k) => { if (gap < 0.6 * usual) for (const j of [k - 1, k, k + 1]) if (j >= 0 && j + 2 <= pass.length) { const rest = pass.filter((_, q) => q !== j && q !== j + 1), u = uneven(rest); if (u < low) { best = rest; low = u; } } });
+    if (best === pass) return;
+    pass.splice(0, pass.length, ...best);
+  }
+}
+
 // When every foot lands. The moment the legs pass each other is the sharpest one to see, and a foot lands halfway between two passes.
 const LATE = c => 0.04 - 0.176 * c - 0.03 * c * c; // how late that reads, in steps, for each view. Measured on walks whose steps are known
 function findLandings(P, W, face, fps, S) {
@@ -131,6 +142,7 @@ function findLandings(P, W, face, fps, S) {
     }
     if (now) { side = now; last = i; }
   }
+  dropSlips(pass);
   if (pass.length < 2) return { landings: [], step: NaN };
   const step = median(pass.slice(1).map((p, k) => p.i - pass[k].i)), out = [{ i: pass[0].i - step / 2, foot: other(pass[0].foot) }];
   for (let k = 1; k < pass.length; k++) {
@@ -139,30 +151,43 @@ function findLandings(P, W, face, fps, S) {
     else if (m <= 3 && (m % 2 === 1) === (pass[k].foot !== foot) && Math.abs(gap / m / step - 1) < 0.25) for (let j = 0; j < m; j++) out.push({ i: i + gap * (j + 0.5) / m, foot: j % 2 ? other(foot) : foot });
   }
   out.push({ i: pass.at(-1).i + step / 2, foot: pass.at(-1).foot });
+  // The clip often starts in the middle of a step. If enough of that one can be seen, it counts too.
+  if (out[0].i > 0.55 * step) out.unshift({ i: out[0].i - step, foot: other(out[0].foot) });
   return { landings: out.map(l => ({ ...l, i: l.i - step * LATE(Math.cos(face[clamp(Math.round(l.i), 0, n - 1)])) })), step };
 }
+
+// How far the legs lean away from the camera in the 3D points, from the hips to the ankles, in degrees.
+const leanOf = W => middle(W.map(w => w ? deg(Math.atan2(w[27].z + w[28].z - w[23].z - w[24].z, w[27].y + w[28].y - w[23].y - w[24].y)) : NaN));
 
 // One stretch of the clip with left and right sorted out, and its steps.
 export function followLegs(frames, face, fps) {
   const P = frames.map(f => f.pts && [...f.pts]), W = frames.map(f => f.pts && f.w && [...f.w]), S = shinOf(P), size = sizes(P, S, fps), swapped = sortLegs(P, W, face, fps, size);
-  return { P, W, S, size, running: runs(P, size), face, swapped, ...findLandings(P, W, face, fps, size) };
+  const found = findLandings(P, W, face, fps, size);
+  return { P, W, S, size, running: runs(P, size), face, swapped, lean: leanOf(W), pace: 60 * fps / found.step, ...found };
 }
 
 // --- The direction ------------------------------------------------------------------------------------
 // The line from one planted foot to the next leans one way on a left step and the other way on a right step, so the average
 // of two steps is the walk itself. How long it looks sideways and up in the picture depends on the direction and on how far
 // the camera looks down. A step is about as long as one and a half shins, and that settles which of the two it is.
-const WAYS = Array.from({ length: 180 }, (_, k) => 2 * k), DOWN = Array.from({ length: 20 }, (_, k) => 2 * k + 2);
-const LONG = { at: 1.49, off: 0.17 }, WIDE = { at: 0.35, off: 0.17 };
-function guess(v, w, face, cam = { at: 16, off: 7 }) {
-  const cost = []; let low = Infinity;
+// Somebody who strolls takes shorter steps, and those look just like a camera that is held low. So there the length says
+// less, and the 3D points help: the further the camera looks down, the more the legs lean away from it.
+const WAYS = Array.from({ length: 180 }, (_, k) => 2 * k), DOWN = Array.from({ length: 29 }, (_, k) => 2 * k + 2);
+const WIDE = { at: 0.35, off: 0.17 }, ANY = { at: 24, off: 25 }, LEAN = 6; // LEAN: how far off that is, in degrees
+// Below 60 steps a minute the clip itself was slowed down, and says nothing about the pace.
+const longOf = pace => { if (pace < 60) return { at: 1.4, off: 0.3 }; const slow = Math.max(0, 1 - pace / 95) || 0; return { at: 1.49 * (1 - 0.9 * Math.min(slow, 0.45)), off: 0.17 + Math.min(slow, 0.6) }; };
+function guess(v, w, face, { lean, pace }, cam) {
+  const cost = [], long = longOf(pace), { at, off: wide } = cam ?? ANY; let low = Infinity;
   for (const h of WAYS) {
-    const s = Math.sin(rad(h)), c = Math.cos(rad(h)), up = v[1] + 0.03 + 0.035 * Math.abs(c), off = Math.atan2(Math.sin(rad(h) - face), Math.cos(rad(h) - face)), body = Math.min(16, (deg(off) / 25) ** 2);
+    // From behind the shoe hides the toes, so the tracker makes steps too short there, and from the front too long.
+    const s = Math.sin(rad(h)), c = Math.cos(rad(h)), g = 1 - 0.3 * c, up = (v[1] + 0.041 - 0.056 * Math.abs(c)) / g, U = (0.03 + 0.1 * Math.max(0, c)) ** 2;
+    const off = Math.atan2(Math.sin(rad(h) - face), Math.cos(rad(h) - face)), body = Math.min(16, (deg(off) / 25) ** 2), tilt = 5.55 + 7.17 * c + 0.95 * c * c + 1.31 * lean;
     for (const e of DOWN) {
-      const k = Math.sin(rad(e)); let x = s, y = c * k, A = x * x / 0.0025 + y * y / 0.0016 + 1 / LONG.off ** 2, B = x * v[0] / 0.0025 + y * up / 0.0016 + LONG.at / LONG.off ** 2;
-      let t = v[0] ** 2 / 0.0025 + up ** 2 / 0.0016 + (LONG.at / LONG.off) ** 2 - B * B / A + Math.log(A);
+      const k = Math.sin(rad(e)); let x = s, y = c * k, A = x * x / 0.0025 + y * y / U + 1 / long.off ** 2, B = x * v[0] / 0.0025 + y * up / U + long.at / long.off ** 2;
+      let t = v[0] ** 2 / 0.0025 + up ** 2 / U + Math.log(U) + (long.at / long.off) ** 2 - B * B / A + Math.log(A);
       x = c; y = -s * k; A = x * x / 0.01 + y * y / 0.0064 + 1 / WIDE.off ** 2; B = x * w[0] / 0.01 + y * w[1] / 0.0064 + WIDE.at / WIDE.off ** 2;
-      t += w[0] ** 2 / 0.01 + w[1] ** 2 / 0.0064 + (WIDE.at / WIDE.off) ** 2 - B * B / A + Math.log(A) + ((e - cam.at) / cam.off) ** 2 + body;
+      t += w[0] ** 2 / 0.01 + w[1] ** 2 / 0.0064 + (WIDE.at / WIDE.off) ** 2 - B * B / A + Math.log(A) + ((e - at) / wide) ** 2 + body;
+      if (!cam && Number.isFinite(tilt)) t += 5 * Math.log(1 + ((e - tilt) / LEAN) ** 2 / 4); // the lean is way off now and then
       cost.push(t); if (t < low) low = t;
     }
   }
@@ -193,14 +218,14 @@ export function findWay(leg, known) {
     all.push({ t: (L[k].i + L[k - 1].i) / 2, v: [0, 1].map(q => (v[k][q] + v[k - 1][q]) / 2), w: [0, 1].map(q => (v[k][q] - v[k - 1][q]) * s) });
   }
   if (!all.length) return null;
-  const mid = (a, key) => [0, 1].map(q => median(a.map(x => x[key][q]))), whole = guess(mid(all, 'v'), mid(all, 'w'), around(face), known), cam = known ?? whole.cam;
+  const mid = (a, key) => [0, 1].map(q => median(a.map(x => x[key][q]))), whole = guess(mid(all, 'v'), mid(all, 'w'), around(face), leg, known), cam = known ?? whole.cam;
   const pairs = all.map(({ t }) => {
     // A straight line through the steps around this moment.
     let a = 0, b = 0, c = 0.6; const y = [0, 0], z = [0, 0];
     for (const q of all) { const x = (q.t - t) / step, w = Math.max(0, 1 - (x / 3.5) ** 2) + 1e-3; a += w; b += w * x; c += w * x * x; for (const k of [0, 1]) { y[k] += w * q.v[k]; z[k] += w * x * q.v[k]; } }
     const now = [0, 1].map(k => (y[k] * c - z[k] * b) / (a * c - b * b)), near = [...all].sort((p, q) => Math.abs(p.t - t) - Math.abs(q.t - t)).slice(0, 5);
     const body = around(face.slice(Math.max(0, Math.floor(t - 2 * step)), Math.floor(t + 2 * step) + 1));
-    return { i: t, way: guess(now, mid(near, 'w'), body, { at: cam.at, off: known ? 1.5 : Math.max(1.5, cam.off / 2) }).way };
+    return { i: t, way: guess(now, mid(near, 'w'), body, leg, { at: cam.at, off: known ? 1.5 : Math.max(1.5, cam.off / 2) }).way };
   });
   const a = unwrap(pairs.map(p => p.way)), lift = 2 * Math.PI * Math.round((whole.way - median(a)) / (2 * Math.PI)); pairs.forEach((p, k) => { p.deg = deg(a[k] + lift); });
   const at = i => { const b = pairs.findIndex(p => p.i >= i); if (b === 0) return pairs[0].deg; if (b < 0) return pairs.at(-1).deg; const p = pairs[b - 1], q = pairs[b]; return p.deg + (q.deg - p.deg) * (i - p.i) / (q.i - p.i); };
